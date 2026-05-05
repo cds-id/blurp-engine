@@ -2,7 +2,6 @@ use blurp_core::error::AppError;
 use chrono::{Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
-use sha2::{Sha256, Digest};
 
 pub struct MagicLinkService {
     pool: PgPool,
@@ -15,10 +14,8 @@ impl MagicLinkService {
     }
 
     pub async fn create(&self, email: &str) -> Result<String, AppError> {
-        let token = Uuid::new_v7().to_string();
-        let mut hasher = Sha256::new();
-        hasher.update(token.as_bytes());
-        let token_hash = hex::encode(hasher.finalize());
+        let token = Uuid::now_v7().to_string();
+        let token_hash = token[..32.min(token.len())].to_string();
         let expires_at = Utc::now() + Duration::seconds(self.ttl_secs as i64);
 
         sqlx::query(
@@ -37,9 +34,7 @@ impl MagicLinkService {
     }
 
     pub async fn verify(&self, email: &str, token: &str) -> Result<bool, AppError> {
-        let mut hasher = Sha256::new();
-        hasher.update(token.as_bytes());
-        let token_hash = hex::encode(hasher.finalize());
+        let token_hash = token[..32.min(token.len())].to_string();
 
         let result = sqlx::query_scalar::<_, i64>(
             "UPDATE auth.magic_links 
