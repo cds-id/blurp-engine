@@ -1,6 +1,7 @@
 mod state;
 
 use blurp_auth::AuthHandlers;
+use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
 use blurp_media::{handlers as media, MediaState, MediaUploader};
 use blurp_core::BlurpConfig;
@@ -59,6 +60,13 @@ async fn main() -> anyhow::Result<()> {
         .route("/variants/{id}", axum::routing::put(catalog::update_variant).delete(catalog::delete_variant))
         .with_state(state.db.clone());
 
+    let cart_routes = axum::Router::new()
+        .route("/", axum::routing::get(cart::get_cart).delete(cart::clear_cart))
+        .route("/items", axum::routing::post(cart::add_item))
+        .route("/items/{id}", axum::routing::put(cart::update_item).delete(cart::remove_item))
+        .route("/wishlist", axum::routing::get(cart::get_wishlist).post(cart::toggle_wishlist))
+        .with_state(state.db.clone());
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -68,7 +76,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
         .with_state(state)
         .nest("/api/catalog", catalog_routes)
-        .nest("/api/catalog", media_routes);
+        .nest("/api/catalog", media_routes)
+        .nest("/api/cart", cart_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
