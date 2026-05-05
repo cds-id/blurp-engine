@@ -6,10 +6,14 @@ edition.workspace = true
 [dependencies]
 blurp-core = { path = "../blurp-core" }
 blurp-cart = { path = "../blurp-cart" }
+blurp-auth = { path = "../blurp-auth" }
 blurp-payment = { path = "../blurp-payment" }
 blurp-shipping = { path = "../blurp-shipping" }
 axum = { workspace = true }
+axum-extra = { workspace = true }
 chrono = { workspace = true }
+dotenvy = { workspace = true }
+rand = "0.8"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

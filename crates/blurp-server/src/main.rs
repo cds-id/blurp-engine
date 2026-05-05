@@ -4,6 +4,7 @@ use blurp_auth::AuthHandlers;
 use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
 use blurp_media::{handlers as media, MediaState, MediaUploader};
+use blurp_order::handlers as order;
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
 use blurp_auth::AppState;
@@ -67,6 +68,12 @@ async fn main() -> anyhow::Result<()> {
         .route("/wishlist", axum::routing::get(cart::get_wishlist).post(cart::toggle_wishlist))
         .with_state(state.db.clone());
 
+    let order_routes = axum::Router::new()
+        .route("/checkout", axum::routing::post(order::checkout))
+        .route("/", axum::routing::get(order::list_orders))
+        .route("/{id}", axum::routing::get(order::get_order))
+        .with_state(state.db.clone());
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -77,7 +84,8 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state)
         .nest("/api/catalog", catalog_routes)
         .nest("/api/catalog", media_routes)
-        .nest("/api/cart", cart_routes);
+        .nest("/api/cart", cart_routes)
+        .nest("/api/orders", order_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);

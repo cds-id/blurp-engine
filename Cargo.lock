@@ -918,11 +918,15 @@ name = "blurp-order"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "axum-extra",
+ "blurp-auth",
  "blurp-cart",
  "blurp-core",
  "blurp-payment",
  "blurp-shipping",
  "chrono",
+ "dotenvy",
+ "rand 0.8.6",
  "serde",
  "serde_json",
  "sqlx",
