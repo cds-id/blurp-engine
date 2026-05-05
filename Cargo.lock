@@ -819,7 +819,9 @@ dependencies = [
  "axum-extra",
  "base64 0.22.1",
  "blurp-core",
+ "blurp-notification",
  "chrono",
+ "dotenvy",
  "hex",
  "jsonwebtoken",
  "rand 0.8.6",
@@ -934,6 +936,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
@@ -947,6 +950,7 @@ dependencies = [
  "blurp-cart",
  "blurp-catalog",
  "blurp-core",
+ "blurp-notification",
  "blurp-payment",
  "blurp-shipping",
  "chrono",
@@ -998,6 +1002,7 @@ dependencies = [
  "blurp-catalog",
  "blurp-core",
  "blurp-media",
+ "blurp-notification",
  "blurp-order",
  "blurp-payment",
  "blurp-shipping",

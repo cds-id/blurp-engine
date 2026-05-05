@@ -37,10 +37,27 @@ async fn main() -> anyhow::Result<()> {
     let redis = redis::Client::open(config.redis.url.clone())?;
     tracing::info!("Connected to Redis");
 
+    // Setup email service (try Mailgun first, fall back to SMTP)
+    let email_service: Option<Arc<blurp_notification::EmailService>> = {
+        use blurp_notification::{EmailService, MailgunProvider, SmtpProvider};
+        
+        if let Ok(provider) = MailgunProvider::from_env() {
+            tracing::info!("Email: Mailgun configured");
+            Some(Arc::new(EmailService::new(Box::new(provider))))
+        } else if let Ok(provider) = SmtpProvider::from_env() {
+            tracing::info!("Email: SMTP configured");
+            Some(Arc::new(EmailService::new(Box::new(provider))))
+        } else {
+            tracing::warn!("Email: No provider configured");
+            None
+        }
+    };
+
     let state = AppState {
         db,
         redis,
         config: Arc::new(config.clone()),
+        email: email_service,
     };
 
     let uploader = Arc::new(MediaUploader::new(&config));

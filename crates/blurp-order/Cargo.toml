@@ -8,6 +8,7 @@ blurp-core = { path = "../blurp-core" }
 blurp-cart = { path = "../blurp-cart" }
 blurp-catalog = { path = "../blurp-catalog" }
 blurp-auth = { path = "../blurp-auth" }
+blurp-notification = { path = "../blurp-notification" }
 blurp-payment = { path = "../blurp-payment" }
 blurp-shipping = { path = "../blurp-shipping" }
 axum = { workspace = true }

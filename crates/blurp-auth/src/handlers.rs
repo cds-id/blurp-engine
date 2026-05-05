@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
+use blurp_notification::models::MagicLinkData;
 use crate::AppState;
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
 
@@ -64,7 +65,26 @@ impl AuthHandlers {
 
         match magic_link_service.create(&req.email).await {
             Ok(token) => {
-                tracing::info!("Magic link token for {}: {}", req.email, token);
+                // Build magic link URL
+                let base_url = dotenvy::var("BLURP__APP__BASE_URL")
+                    .unwrap_or_else(|_| "https://sorastore.com".to_string());
+                let magic_link = format!("{}/auth/callback?email={}&token={}", base_url, req.email, token);
+                
+                // Send email if configured
+                if let Some(ref email_svc) = state.email {
+                    let data = MagicLinkData {
+                        name: req.email.split('@').next().unwrap_or("User").to_string(),
+                        magic_link: magic_link.clone(),
+                        expires_in_minutes: 15,
+                    };
+                    if let Err(e) = email_svc.send_magic_link(&req.email, data).await {
+                        tracing::error!("Failed to send magic link email: {:?}", e);
+                        // Don't fail - still return success for testing
+                    }
+                } else {
+                    tracing::info!("Magic link (no email svc): {}", magic_link);
+                }
+                
                 ApiResponse::success(MagicLinkResponse {
                     message: "Magic link sent to email".to_string(),
                 }).into_response()

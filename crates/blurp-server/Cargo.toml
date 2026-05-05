@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 blurp-core = { path = "../blurp-core" }
 blurp-auth = { path = "../blurp-auth" }
+blurp-notification = { path = "../blurp-notification" }
 blurp-catalog = { path = "../blurp-catalog" }
 blurp-cart = { path = "../blurp-cart" }
 blurp-order = { path = "../blurp-order" }

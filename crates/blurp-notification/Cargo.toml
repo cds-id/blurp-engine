@@ -17,4 +17,9 @@ sqlx = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
+
+[[bin]]
+name = "test_email"
+path = "src/bin/test_email.rs"

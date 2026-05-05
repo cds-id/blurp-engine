@@ -5,6 +5,8 @@ edition.workspace = true
 
 [dependencies]
 blurp-core = { path = "../blurp-core" }
+blurp-notification = { path = "../blurp-notification" }
+dotenvy = { workspace = true }
 axum = { workspace = true }
 axum-extra = { workspace = true }
 async-trait = { workspace = true }
