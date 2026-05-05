@@ -493,7 +493,7 @@ pub struct AdminVariant {
     pub sku: String,
     pub price_idr: i32,
     pub stock: i32,
-    pub is_active: bool,
+    pub weight_grams: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -520,7 +520,7 @@ pub async fn get_product(
     match product {
         Ok(Some(p)) => {
             let variants = sqlx::query_as::<_, AdminVariant>(
-                "SELECT id, product_id, name, sku, price_idr, stock, is_active FROM catalog.variants WHERE product_id = $1"
+                "SELECT id, product_id, name, sku, price_idr, stock, weight_grams FROM catalog.variants WHERE product_id = $1"
             ).bind(product_id).fetch_all(&state.db).await.unwrap_or_default();
             ApiResponse::success(AdminProductDetail { product: p, variants }).into_response()
         }
@@ -601,8 +601,8 @@ pub async fn update_variant(
     };
 
     let result = sqlx::query(
-        "UPDATE catalog.variants SET name = COALESCE($1, name), price_idr = COALESCE($2, price_idr), is_active = COALESCE($3, is_active), updated_at = NOW() WHERE id = $4"
-    ).bind(&req.name).bind(req.price_idr).bind(req.is_active).bind(variant_id).execute(&state.db).await;
+        "UPDATE catalog.variants SET name = COALESCE($1, name), price_idr = COALESCE($2, price_idr), updated_at = NOW() WHERE id = $3"
+    ).bind(&req.name).bind(req.price_idr).bind(variant_id).execute(&state.db).await;
 
     match result {
         Ok(r) if r.rows_affected() > 0 => ApiResponse::success(serde_json::json!({"updated": true})).into_response(),
