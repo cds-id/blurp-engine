@@ -157,6 +157,13 @@ impl ProductService {
         .ok_or_else(|| AppError::NotFound("Product not found".into()))
     }
 
+    pub async fn get_detail_by_id(&self, id: Uuid) -> Result<ProductDetail, AppError> {
+        let product = self.get_by_id(id).await?;
+        let variants = self.get_variants_with_attributes(product.id).await?;
+        let media = self.get_media(product.id).await?;
+        Ok(ProductDetail { product, variants, media })
+    }
+
     pub async fn update(&self, id: Uuid, input: UpdateProduct) -> Result<Product, AppError> {
         let existing = self.get_by_id(id).await?;
 

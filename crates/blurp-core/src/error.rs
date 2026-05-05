@@ -1,6 +1,5 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -64,14 +63,10 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status_code();
-        let body = json!({
-            "data": null,
-            "error": {
-                "code": self.error_code(),
-                "message": self.to_string(),
-            },
-            "meta": null,
-        });
+        let body = crate::response::ApiResponse::<()>::error_with_code(
+            self.error_code().to_string(),
+            self.to_string(),
+        );
 
         (status, axum::Json(body)).into_response()
     }

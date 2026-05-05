@@ -56,10 +56,14 @@ impl<T: Serialize> ApiResponse<T> {
 
 impl ApiResponse<()> {
     pub fn error(message: String) -> Self {
+        Self::error_with_code("ERROR".to_string(), message)
+    }
+
+    pub fn error_with_code(code: String, message: String) -> Self {
         Self {
             data: None,
             error: Some(ApiErrorBody {
-                code: "ERROR".to_string(),
+                code,
                 message,
                 details: None,
             }),
@@ -70,11 +74,15 @@ impl ApiResponse<()> {
 
 impl<T: Serialize> IntoResponse for ApiResponse<T> {
     fn into_response(self) -> Response {
-        let status = if self.error.is_some() {
-            StatusCode::BAD_REQUEST
-        } else {
-            StatusCode::OK
-        };
-        (status, axum::Json(self)).into_response()
+        (StatusCode::OK, axum::Json(self)).into_response()
+    }
+}
+
+/// Wrapper to send ApiResponse with custom status code
+pub struct WithStatus<T: Serialize>(pub StatusCode, pub ApiResponse<T>);
+
+impl<T: Serialize> IntoResponse for WithStatus<T> {
+    fn into_response(self) -> Response {
+        (self.0, axum::Json(self.1)).into_response()
     }
 }

@@ -5,9 +5,7 @@ use crate::variant::VariantService;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
-use blurp_core::error::AppError;
-use blurp_core::response::ApiResponse;
+use blurp_core::response::{ApiResponse, Meta, WithStatus};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -15,11 +13,11 @@ use uuid::Uuid;
 
 pub async fn create_category(
     State(pool): State<PgPool>,
-    Json(input): Json<CreateCategory>,
+    axum::Json(input): axum::Json<CreateCategory>,
 ) -> Response {
     let svc = CategoryService::new(pool);
     match svc.create(input).await {
-        Ok(cat) => ApiResponse::success(cat).into_response(),
+        Ok(cat) => WithStatus(StatusCode::CREATED, ApiResponse::success(cat)).into_response(),
         Err(e) => e.into_response(),
     }
 }
@@ -34,10 +32,15 @@ pub async fn list_categories(State(pool): State<PgPool>) -> Response {
 
 pub async fn get_category(
     State(pool): State<PgPool>,
-    Path(slug): Path<String>,
+    Path(id_or_slug): Path<String>,
 ) -> Response {
     let svc = CategoryService::new(pool);
-    match svc.get_by_slug(&slug).await {
+    let result = if let Ok(id) = id_or_slug.parse::<Uuid>() {
+        svc.get_by_id(id).await
+    } else {
+        svc.get_by_slug(&id_or_slug).await
+    };
+    match result {
         Ok(cat) => ApiResponse::success(cat).into_response(),
         Err(e) => e.into_response(),
     }
@@ -46,7 +49,7 @@ pub async fn get_category(
 pub async fn update_category(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    Json(input): Json<UpdateCategory>,
+    axum::Json(input): axum::Json<UpdateCategory>,
 ) -> Response {
     let svc = CategoryService::new(pool);
     match svc.update(id, input).await {
@@ -70,11 +73,11 @@ pub async fn delete_category(
 
 pub async fn create_product(
     State(pool): State<PgPool>,
-    Json(input): Json<CreateProduct>,
+    axum::Json(input): axum::Json<CreateProduct>,
 ) -> Response {
     let svc = ProductService::new(pool);
     match svc.create(input).await {
-        Ok(product) => (StatusCode::CREATED, ApiResponse::success(product)).into_response(),
+        Ok(product) => WithStatus(StatusCode::CREATED, ApiResponse::success(product)).into_response(),
         Err(e) => e.into_response(),
     }
 }
@@ -86,7 +89,7 @@ pub async fn list_products(
     let svc = ProductService::new(pool);
     match svc.list(params).await {
         Ok(list) => {
-            let meta = blurp_core::response::Meta::paginated(list.page, list.per_page, list.total as u64);
+            let meta = Meta::paginated(list.page, list.per_page, list.total as u64);
             ApiResponse::success(list.items).with_meta(meta).into_response()
         }
         Err(e) => e.into_response(),
@@ -95,10 +98,15 @@ pub async fn list_products(
 
 pub async fn get_product(
     State(pool): State<PgPool>,
-    Path(slug): Path<String>,
+    Path(id_or_slug): Path<String>,
 ) -> Response {
     let svc = ProductService::new(pool);
-    match svc.get_by_slug(&slug).await {
+    let result = if let Ok(id) = id_or_slug.parse::<Uuid>() {
+        svc.get_detail_by_id(id).await
+    } else {
+        svc.get_by_slug(&id_or_slug).await
+    };
+    match result {
         Ok(detail) => ApiResponse::success(detail).into_response(),
         Err(e) => e.into_response(),
     }
@@ -107,7 +115,7 @@ pub async fn get_product(
 pub async fn update_product(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    Json(input): Json<UpdateProduct>,
+    axum::Json(input): axum::Json<UpdateProduct>,
 ) -> Response {
     let svc = ProductService::new(pool);
     match svc.update(id, input).await {
@@ -132,11 +140,11 @@ pub async fn delete_product(
 pub async fn create_variant(
     State(pool): State<PgPool>,
     Path(product_id): Path<Uuid>,
-    Json(input): Json<CreateVariant>,
+    axum::Json(input): axum::Json<CreateVariant>,
 ) -> Response {
     let svc = VariantService::new(pool);
     match svc.create(product_id, input).await {
-        Ok(variant) => (StatusCode::CREATED, ApiResponse::success(variant)).into_response(),
+        Ok(variant) => WithStatus(StatusCode::CREATED, ApiResponse::success(variant)).into_response(),
         Err(e) => e.into_response(),
     }
 }
@@ -144,7 +152,7 @@ pub async fn create_variant(
 pub async fn update_variant(
     State(pool): State<PgPool>,
     Path(id): Path<Uuid>,
-    Json(input): Json<UpdateVariant>,
+    axum::Json(input): axum::Json<UpdateVariant>,
 ) -> Response {
     let svc = VariantService::new(pool);
     match svc.update(id, input).await {

@@ -5,7 +5,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use blurp_core::response::ApiResponse;
+use blurp_core::error::AppError;
+use blurp_core::response::{ApiResponse, WithStatus};
 use crate::AppState;
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
 
@@ -60,24 +61,15 @@ impl AuthHandlers {
         Json(req): Json<MagicLinkRequest>,
     ) -> Response {
         let magic_link_service = MagicLinkService::new(state.db.clone(), 900);
-        
+
         match magic_link_service.create(&req.email).await {
             Ok(token) => {
                 tracing::info!("Magic link token for {}: {}", req.email, token);
-                (
-                    StatusCode::OK,
-                    Json(ApiResponse::success(MagicLinkResponse {
-                        message: "Magic link sent to email".to_string(),
-                    })),
-                ).into_response()
+                ApiResponse::success(MagicLinkResponse {
+                    message: "Magic link sent to email".to_string(),
+                }).into_response()
             }
-            Err(e) => {
-                tracing::error!("Failed to create magic link: {:?}", e);
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ApiResponse::<()>::error(e.to_string())),
-                ).into_response()
-            }
+            Err(e) => AppError::BadRequest(e.to_string()).into_response(),
         }
     }
 
@@ -92,47 +84,21 @@ impl AuthHandlers {
 
         match magic_link_service.verify(&req.email, &req.token).await {
             Ok(true) => {
-                match user_service.get_or_create(&req.email).await {
-                    Ok(user_id) => {
-                        match jwt_service.issue(user_id, req.email.clone()) {
-                            Ok(token) => {
-                                (
-                                    StatusCode::OK,
-                                    Json(ApiResponse::success(AuthResponse {
-                                        access_token: token,
-                                        user_id: user_id.to_string(),
-                                        email: req.email,
-                                    })),
-                                ).into_response()
-                            }
-                            Err(e) => {
-                                (
-                                    StatusCode::INTERNAL_SERVER_ERROR,
-                                    Json(ApiResponse::<()>::error(e.to_string())),
-                                ).into_response()
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(ApiResponse::<()>::error(e.to_string())),
-                        ).into_response()
-                    }
+                let user_id = match user_service.get_or_create(&req.email).await {
+                    Ok(id) => id,
+                    Err(e) => return AppError::Internal(e.to_string()).into_response(),
+                };
+                match jwt_service.issue(user_id, req.email.clone()) {
+                    Ok(token) => ApiResponse::success(AuthResponse {
+                        access_token: token,
+                        user_id: user_id.to_string(),
+                        email: req.email,
+                    }).into_response(),
+                    Err(e) => AppError::Internal(e.to_string()).into_response(),
                 }
             }
-            Ok(false) => {
-                (
-                    StatusCode::UNAUTHORIZED,
-                    Json(ApiResponse::<()>::error("Invalid or expired token".to_string())),
-                ).into_response()
-            }
-            Err(e) => {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ApiResponse::<()>::error(e.to_string())),
-                ).into_response()
-            }
+            Ok(false) => AppError::Unauthorized.into_response(),
+            Err(e) => AppError::BadRequest(e.to_string()).into_response(),
         }
     }
 
@@ -144,36 +110,24 @@ impl AuthHandlers {
         let reg_service = RegistrationService::new(state.db.clone());
         let jwt_service = JwtService::new(state.config.auth.jwt_secret.clone(), 900);
 
-        match reg_service
+        let user_id = match reg_service
             .register_with_password(&req.email, &req.username, &req.password, req.name.as_deref())
             .await
         {
-            Ok(user_id) => {
-                match jwt_service.issue(user_id, req.email.clone()) {
-                    Ok(token) => {
-                        (
-                            StatusCode::CREATED,
-                            Json(ApiResponse::success(AuthResponse {
-                                access_token: token,
-                                user_id: user_id.to_string(),
-                                email: req.email,
-                            })),
-                        ).into_response()
-                    }
-                    Err(e) => {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(ApiResponse::<()>::error(e.to_string())),
-                        ).into_response()
-                    }
-                }
-            }
-            Err(e) => {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ApiResponse::<()>::error(e.to_string())),
-                ).into_response()
-            }
+            Ok(id) => id,
+            Err(e) => return AppError::BadRequest(e.to_string()).into_response(),
+        };
+
+        match jwt_service.issue(user_id, req.email.clone()) {
+            Ok(token) => WithStatus(
+                StatusCode::CREATED,
+                ApiResponse::success(AuthResponse {
+                    access_token: token,
+                    user_id: user_id.to_string(),
+                    email: req.email,
+                }),
+            ).into_response(),
+            Err(e) => AppError::Internal(e.to_string()).into_response(),
         }
     }
 
@@ -185,66 +139,31 @@ impl AuthHandlers {
         let reg_service = RegistrationService::new(state.db.clone());
         let jwt_service = JwtService::new(state.config.auth.jwt_secret.clone(), 900);
 
-        match reg_service.get_by_username(&req.username).await {
-            Ok(Some((user_id, password_hash))) => {
-                match PasswordService::verify_password(&req.password, &password_hash) {
-                    Ok(true) => {
-                        let user_service = UserService::new(state.db.clone());
-                        match user_service.get_by_id(user_id).await {
-                            Ok(Some((_id, email))) => {
-                                match jwt_service.issue(user_id, email.clone()) {
-                                    Ok(token) => {
-                                        (
-                                            StatusCode::OK,
-                                            Json(ApiResponse::success(AuthResponse {
-                                                access_token: token,
-                                                user_id: user_id.to_string(),
-                                                email,
-                                            })),
-                                        ).into_response()
-                                    }
-                                    Err(e) => {
-                                        (
-                                            StatusCode::INTERNAL_SERVER_ERROR,
-                                            Json(ApiResponse::<()>::error(e.to_string())),
-                                        ).into_response()
-                                    }
-                                }
-                            }
-                            _ => {
-                                (
-                                    StatusCode::UNAUTHORIZED,
-                                    Json(ApiResponse::<()>::error("User not found".to_string())),
-                                ).into_response()
-                            }
-                        }
-                    }
-                    Ok(false) => {
-                        (
-                            StatusCode::UNAUTHORIZED,
-                            Json(ApiResponse::<()>::error("Invalid credentials".to_string())),
-                        ).into_response()
-                    }
-                    Err(e) => {
-                        (
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            Json(ApiResponse::<()>::error(e.to_string())),
-                        ).into_response()
-                    }
-                }
-            }
-            Ok(None) => {
-                (
-                    StatusCode::UNAUTHORIZED,
-                    Json(ApiResponse::<()>::error("Invalid credentials".to_string())),
-                ).into_response()
-            }
-            Err(e) => {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ApiResponse::<()>::error(e.to_string())),
-                ).into_response()
-            }
+        let (user_id, password_hash) = match reg_service.get_by_username(&req.username).await {
+            Ok(Some(pair)) => pair,
+            Ok(None) => return AppError::Unauthorized.into_response(),
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        };
+
+        match PasswordService::verify_password(&req.password, &password_hash) {
+            Ok(true) => {}
+            Ok(false) => return AppError::Unauthorized.into_response(),
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        }
+
+        let user_service = UserService::new(state.db.clone());
+        let email = match user_service.get_by_id(user_id).await {
+            Ok(Some((_id, email))) => email,
+            _ => return AppError::Unauthorized.into_response(),
+        };
+
+        match jwt_service.issue(user_id, email.clone()) {
+            Ok(token) => ApiResponse::success(AuthResponse {
+                access_token: token,
+                user_id: user_id.to_string(),
+                email,
+            }).into_response(),
+            Err(e) => AppError::Internal(e.to_string()).into_response(),
         }
     }
 
@@ -253,9 +172,6 @@ impl AuthHandlers {
         State(_state): State<AppState>,
         Json(_req): Json<LogoutRequest>,
     ) -> Response {
-        (
-            StatusCode::OK,
-            Json(ApiResponse::success(serde_json::json!({"message": "Logged out"}))),
-        ).into_response()
+        ApiResponse::success(serde_json::json!({"message": "Logged out"})).into_response()
     }
 }
