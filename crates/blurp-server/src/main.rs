@@ -5,6 +5,7 @@ use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
 use blurp_media::{handlers as media, MediaState, MediaUploader};
 use blurp_order::handlers as order;
+use blurp_shipping::{handlers as shipping, ShippingService, ShippingState};
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
 use blurp_auth::AppState;
@@ -46,6 +47,14 @@ async fn main() -> anyhow::Result<()> {
         uploader,
     };
 
+    let shipping_service = ShippingService::new(
+        config.shipping.api_key.clone(),
+        state.redis.clone(),
+    );
+    let shipping_state = ShippingState {
+        service: shipping_service,
+    };
+
     let media_routes = axum::Router::new()
         .route("/products/{id}/media", axum::routing::post(media::upload_product_media))
         .route("/media/{id}", axum::routing::delete(media::delete_media))
@@ -74,6 +83,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/{id}", axum::routing::get(order::get_order))
         .with_state(state.db.clone());
 
+    let shipping_routes = axum::Router::new()
+        .route("/cost", axum::routing::post(shipping::calculate_cost))
+        .with_state(shipping_state);
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -85,7 +98,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/catalog", catalog_routes)
         .nest("/api/catalog", media_routes)
         .nest("/api/cart", cart_routes)
-        .nest("/api/orders", order_routes);
+        .nest("/api/orders", order_routes)
+        .nest("/api/shipping", shipping_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
