@@ -36,3 +36,17 @@ impl<T: Serialize> ApiResponse<T> {
         self
     }
 }
+
+impl ApiResponse<()> {
+    pub fn error(message: String) -> Self {
+        Self {
+            data: None,
+            error: Some(ApiErrorBody {
+                code: "ERROR".to_string(),
+                message,
+                details: None,
+            }),
+            meta: None,
+        }
+    }
+}
