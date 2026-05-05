@@ -4,11 +4,11 @@ url = "http://localhost:3000"
 environment = "dev"
 
 [database]
-url = "postgres://blurp:blurp@localhost:5432/blurp"
+url = "postgres://blurp:blurp@127.0.0.1:5433/blurp"
 max_connections = 10
 
 [redis]
-url = "redis://localhost:6379"
+url = "redis://127.0.0.1:6380"
 
 [auth]
 jwt_secret = "change-me-in-production"

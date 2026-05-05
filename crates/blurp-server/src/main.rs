@@ -19,12 +19,11 @@ async fn main() -> anyhow::Result<()> {
 
     let config = BlurpConfig::load()?;
 
-    tracing::info!("Creating database pool...");
-    
-    // Use connect_lazy to avoid blocking on startup
+    tracing::info!("Connecting to database...");
     let db = PgPoolOptions::new()
-        .max_connections(5)
-        .connect_lazy(&config.database.url)?;
+        .max_connections(config.database.max_connections)
+        .connect(&config.database.url)
+        .await?;
 
     tracing::info!("Database pool created");
 
