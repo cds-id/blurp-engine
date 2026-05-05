@@ -10,9 +10,6 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    eprintln!("[DEBUG] Loading config...");
-    let config = BlurpConfig::load()?;
-
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env())
         .json()
@@ -20,14 +17,15 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Starting Blurp Engine");
 
-    eprintln!("[DEBUG] Creating database pool...");
+    let config = BlurpConfig::load()?;
+
+    tracing::info!("Creating database pool (lazy)...");
     let db = PgPoolOptions::new()
         .max_connections(5)
         .connect_lazy(&config.database.url)?;
 
-    tracing::info!("Database pool created");
+    tracing::info!("Connected to database");
 
-    eprintln!("[DEBUG] Connecting to Redis...");
     let redis = redis::Client::open(config.redis.url.clone())?;
     tracing::info!("Connected to Redis");
 
