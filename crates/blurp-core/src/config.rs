@@ -111,6 +111,7 @@ pub struct ServerConfig {
 
 impl BlurpConfig {
     pub fn load() -> Result<Self, config::ConfigError> {
+        dotenvy::from_filename(".env.local").ok();
         dotenvy::dotenv().ok();
 
         let cfg = config::Config::builder()
