@@ -469,11 +469,11 @@ pub async fn list_products(
     let search = q.search.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
 
-    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE (name ILIKE $1 OR sku ILIKE $1)")
+    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE deleted_at IS NULL AND (name ILIKE $1 OR sku ILIKE $1)")
         .bind(&search_pattern).fetch_one(&state.db).await.unwrap_or((0,));
 
     let products = sqlx::query_as::<_, AdminProduct>(
-        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE (name ILIKE $1 OR sku ILIKE $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE deleted_at IS NULL AND (name ILIKE $1 OR sku ILIKE $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3"
     ).bind(&search_pattern).bind(limit).bind(offset).fetch_all(&state.db).await;
 
     match products {
@@ -514,7 +514,7 @@ pub async fn get_product(
     };
 
     let product = sqlx::query_as::<_, AdminProduct>(
-        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE id = $1"
+        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE id = $1 AND deleted_at IS NULL"
     ).bind(product_id).fetch_optional(&state.db).await;
 
     match product {
@@ -568,7 +568,7 @@ pub async fn delete_product(
         Err(e) => return e.into_response(),
     };
 
-    let result = sqlx::query("UPDATE catalog.products SET is_active = false, updated_at = NOW() WHERE id = $1")
+    let result = sqlx::query("UPDATE catalog.products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL")
         .bind(product_id).execute(&state.db).await;
 
     match result {

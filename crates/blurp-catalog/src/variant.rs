@@ -54,7 +54,7 @@ impl VariantService {
 
     pub async fn get_by_id(&self, id: Uuid) -> Result<Variant, AppError> {
         sqlx::query_as::<_, Variant>(
-            "SELECT * FROM catalog.variants WHERE id = $1"
+            "SELECT * FROM catalog.variants WHERE id = $1 AND deleted_at IS NULL"
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -91,7 +91,7 @@ impl VariantService {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<(), AppError> {
-        sqlx::query("DELETE FROM catalog.variants WHERE id = $1")
+        sqlx::query("UPDATE catalog.variants SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL")
             .bind(id)
             .execute(&self.pool)
             .await

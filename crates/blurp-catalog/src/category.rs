@@ -46,7 +46,7 @@ impl CategoryService {
 
     pub async fn list_tree(&self) -> Result<Vec<Category>, AppError> {
         let categories = sqlx::query_as::<_, Category>(
-            "SELECT * FROM catalog.categories ORDER BY parent_id NULLS FIRST, name"
+            "SELECT * FROM catalog.categories WHERE deleted_at IS NULL ORDER BY parent_id NULLS FIRST, name"
         )
         .fetch_all(&self.pool)
         .await
@@ -57,7 +57,7 @@ impl CategoryService {
 
     pub async fn get_by_slug(&self, slug: &str) -> Result<Category, AppError> {
         let category = sqlx::query_as::<_, Category>(
-            "SELECT * FROM catalog.categories WHERE slug = $1"
+            "SELECT * FROM catalog.categories WHERE slug = $1 AND deleted_at IS NULL"
         )
         .bind(slug)
         .fetch_optional(&self.pool)
@@ -70,7 +70,7 @@ impl CategoryService {
 
     pub async fn get_by_id(&self, id: Uuid) -> Result<Category, AppError> {
         let category = sqlx::query_as::<_, Category>(
-            "SELECT * FROM catalog.categories WHERE id = $1"
+            "SELECT * FROM catalog.categories WHERE id = $1 AND deleted_at IS NULL"
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -112,9 +112,9 @@ impl CategoryService {
     }
 
     pub async fn delete(&self, id: Uuid) -> Result<(), AppError> {
-        // Check if category has products
+        // Block if category has active (non-deleted) products
         let has_products = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM catalog.products WHERE category_id = $1)"
+            "SELECT EXISTS(SELECT 1 FROM catalog.products WHERE category_id = $1 AND deleted_at IS NULL)"
         )
         .bind(id)
         .fetch_one(&self.pool)
@@ -127,9 +127,9 @@ impl CategoryService {
             ));
         }
 
-        // Check if category has children
+        // Block if category has active children
         let has_children = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM catalog.categories WHERE parent_id = $1)"
+            "SELECT EXISTS(SELECT 1 FROM catalog.categories WHERE parent_id = $1 AND deleted_at IS NULL)"
         )
         .bind(id)
         .fetch_one(&self.pool)
@@ -142,7 +142,8 @@ impl CategoryService {
             ));
         }
 
-        sqlx::query("DELETE FROM catalog.categories WHERE id = $1")
+        // Soft-delete
+        sqlx::query("UPDATE catalog.categories SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL")
             .bind(id)
             .execute(&self.pool)
             .await

@@ -87,7 +87,7 @@ impl ProductService {
         let offset = ((page - 1) * per_page) as i64;
         let active_only = params.active_only.unwrap_or(true);
 
-        let mut conditions = vec!["1=1".to_string()];
+        let mut conditions = vec!["deleted_at IS NULL".to_string()];
         if active_only {
             conditions.push("is_active = true".to_string());
         }
@@ -128,7 +128,7 @@ impl ProductService {
 
     pub async fn get_by_slug(&self, slug: &str) -> Result<ProductDetail, AppError> {
         let product = sqlx::query_as::<_, Product>(
-            "SELECT * FROM catalog.products WHERE slug = $1"
+            "SELECT * FROM catalog.products WHERE slug = $1 AND deleted_at IS NULL"
         )
         .bind(slug)
         .fetch_optional(&self.pool)
@@ -148,7 +148,7 @@ impl ProductService {
 
     pub async fn get_by_id(&self, id: Uuid) -> Result<Product, AppError> {
         sqlx::query_as::<_, Product>(
-            "SELECT * FROM catalog.products WHERE id = $1"
+            "SELECT * FROM catalog.products WHERE id = $1 AND deleted_at IS NULL"
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -195,7 +195,7 @@ impl ProductService {
 
     pub async fn soft_delete(&self, id: Uuid) -> Result<(), AppError> {
         sqlx::query(
-            "UPDATE catalog.products SET is_active = false, updated_at = now() WHERE id = $1"
+            "UPDATE catalog.products SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL"
         )
         .bind(id)
         .execute(&self.pool)
@@ -207,7 +207,7 @@ impl ProductService {
 
     async fn get_variants_with_attributes(&self, product_id: Uuid) -> Result<Vec<VariantDetail>, AppError> {
         let variants = sqlx::query_as::<_, Variant>(
-            "SELECT * FROM catalog.variants WHERE product_id = $1 ORDER BY created_at"
+            "SELECT * FROM catalog.variants WHERE product_id = $1 AND deleted_at IS NULL ORDER BY created_at"
         )
         .bind(product_id)
         .fetch_all(&self.pool)
