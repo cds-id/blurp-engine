@@ -69,6 +69,7 @@ pub struct Address {
     pub province: String,
     pub postal_code: String,
     pub country: String,
+    pub district_id: i32, // RajaOngkir district ID for shipping calc
 }
 
 // ─── Fulfillment ───────────────────────────────────────────

@@ -52,7 +52,11 @@ async fn main() -> anyhow::Result<()> {
         state.redis.clone(),
     );
     let shipping_state = ShippingState {
-        service: shipping_service,
+        service: shipping_service.clone(),
+    };
+    let order_state = order::OrderState {
+        db: state.db.clone(),
+        shipping_service,
     };
 
     let media_routes = axum::Router::new()
@@ -81,10 +85,13 @@ async fn main() -> anyhow::Result<()> {
         .route("/checkout", axum::routing::post(order::checkout))
         .route("/", axum::routing::get(order::list_orders))
         .route("/{id}", axum::routing::get(order::get_order))
-        .with_state(state.db.clone());
+        .with_state(order_state);
 
     let shipping_routes = axum::Router::new()
         .route("/cost", axum::routing::post(shipping::calculate_cost))
+        .route("/provinces", axum::routing::get(shipping::get_provinces))
+        .route("/cities", axum::routing::get(shipping::get_cities))
+        .route("/districts", axum::routing::get(shipping::get_districts))
         .with_state(shipping_state);
 
     let app = axum::Router::new()

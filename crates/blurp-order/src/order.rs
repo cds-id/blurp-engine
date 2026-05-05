@@ -1,17 +1,19 @@
 use crate::models::*;
 use blurp_cart::CartService;
 use blurp_core::error::AppError;
+use blurp_shipping::ShippingService;
 use chrono::Utc;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 pub struct OrderService {
     pool: PgPool,
+    shipping_service: ShippingService,
 }
 
 impl OrderService {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, shipping_service: ShippingService) -> Self {
+        Self { pool, shipping_service }
     }
 
     /// Create order from cart
@@ -28,14 +30,36 @@ impl OrderService {
             return Err(AppError::BadRequest("Cart is empty".into()));
         }
 
+        // Calculate total weight from cart items
+        let total_weight_grams = cart.line_items.iter()
+            .map(|item| item.quantity * 500) // TODO: get actual weight from product
+            .sum::<i32>();
+
+        // Calculate shipping cost via RajaOngkir
+        // Origin: hardcoded warehouse district (Jakarta Selatan = 151)
+        let shipping_cost = self.shipping_service.calculate_cost(blurp_shipping::CostRequest {
+            origin_district_id: 151,
+            destination_district_id: req.shipping_address.district_id,
+            weight_grams: total_weight_grams,
+            couriers: vec!["jne".to_string()], // Default to JNE REG
+        }).await?;
+
+        // Get cheapest service
+        let shipping_cost_idr = shipping_cost.costs
+            .iter()
+            .flat_map(|c| &c.services)
+            .map(|s| s.cost_idr)
+            .min()
+            .unwrap_or(15000); // Fallback to 15k
+
         let mut tx = self.pool.begin().await.map_err(AppError::Database)?;
 
         // Generate order number
         let order_number = self.generate_order_number().await?;
 
-        // Calculate totals (shipping hardcoded for now, tax 0)
+        // Calculate totals
         let subtotal = cart.subtotal_idr;
-        let shipping = 15000; // TODO: RajaOngkir integration
+        let shipping = shipping_cost_idr;
         let tax = 0;
         let total = subtotal + shipping + tax;
 

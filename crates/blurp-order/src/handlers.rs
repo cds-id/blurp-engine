@@ -9,14 +9,29 @@ use axum_extra::headers::{Authorization, authorization::Bearer};
 use blurp_auth::JwtService;
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
+use blurp_shipping::ShippingService;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+pub struct OrderState {
+    pub db: PgPool,
+    pub shipping_service: ShippingService,
+}
+
+impl Clone for OrderState {
+    fn clone(&self) -> Self {
+        Self {
+            db: self.db.clone(),
+            shipping_service: self.shipping_service.clone(),
+        }
+    }
+}
 
 // ─── Checkout & Orders ─────────────────────────────────────
 
 /// POST /api/orders/checkout
 pub async fn checkout(
-    State(db): State<PgPool>,
+    State(state): State<OrderState>,
     TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
     Json(req): Json<CheckoutRequest>,
 ) -> Response {
@@ -26,13 +41,13 @@ pub async fn checkout(
     };
 
     // Get user's cart
-    let cart_svc = blurp_cart::CartService::new(db.clone());
+    let cart_svc = blurp_cart::CartService::new(state.db.clone());
     let cart_id = match cart_svc.ensure_user_cart(user_id).await {
         Ok(id) => id,
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(db);
+    let svc = OrderService::new(state.db, state.shipping_service);
     match svc.checkout(user_id, cart_id, req).await {
         Ok(order) => WithStatus(StatusCode::CREATED, ApiResponse::success(order)).into_response(),
         Err(e) => e.into_response(),
@@ -41,7 +56,7 @@ pub async fn checkout(
 
 /// GET /api/orders
 pub async fn list_orders(
-    State(db): State<PgPool>,
+    State(state): State<OrderState>,
     TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
 ) -> Response {
     let user_id = match verify_jwt(auth.token()) {
@@ -49,7 +64,7 @@ pub async fn list_orders(
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(db);
+    let svc = OrderService::new(state.db, state.shipping_service);
     match svc.list_orders(user_id).await {
         Ok(orders) => ApiResponse::success(orders).into_response(),
         Err(e) => e.into_response(),
@@ -58,7 +73,7 @@ pub async fn list_orders(
 
 /// GET /api/orders/:id
 pub async fn get_order(
-    State(db): State<PgPool>,
+    State(state): State<OrderState>,
     TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
     Path(order_id): Path<Uuid>,
 ) -> Response {
@@ -67,7 +82,7 @@ pub async fn get_order(
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(db);
+    let svc = OrderService::new(state.db, state.shipping_service);
     match svc.get_order(order_id).await {
         Ok(order) => {
             // Verify ownership

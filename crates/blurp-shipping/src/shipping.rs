@@ -1,4 +1,5 @@
 use crate::models::*;
+use crate::location::*;
 use blurp_core::error::AppError;
 use redis::AsyncCommands;
 use serde_json;
@@ -131,5 +132,142 @@ impl ShippingService {
             weight_grams: req.weight_grams,
             costs,
         })
+    }
+
+    // ─── Location Search ───────────────────────────────────
+
+    /// Get all provinces (cached 24h)
+    pub async fn get_provinces(&self) -> Result<Vec<Province>, AppError> {
+        let cache_key = "shipping:provinces";
+        let mut conn = self.redis.get_multiplexed_async_connection()
+            .await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        // Try cache
+        if let Ok(cached) = conn.get::<_, String>(cache_key).await {
+            if let Ok(provinces) = serde_json::from_str::<Vec<Province>>(&cached) {
+                return Ok(provinces);
+            }
+        }
+
+        // Fetch from API
+        let response = self.http_client
+            .get("https://rajaongkir.komerce.id/api/v1/destination/province")
+            .header("key", &self.api_key)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("RajaOngkir API error: {}", e)))?;
+
+        let body: RajaOngkirProvinceResponse = response.json().await
+            .map_err(|e| AppError::Internal(format!("Parse error: {}", e)))?;
+
+        if body.meta.code != 200 {
+            return Err(AppError::Internal(format!("RajaOngkir error: {}", body.meta.message)));
+        }
+
+        let provinces: Vec<Province> = body.data.into_iter().map(|p| Province {
+            province_id: p.id.to_string(),
+            province: p.name,
+        }).collect();
+
+        // Cache 24h
+        let serialized = serde_json::to_string(&provinces)
+            .map_err(|e| AppError::Internal(format!("Serialization error: {}", e)))?;
+        let _: () = conn.set_ex(cache_key, serialized, 86400).await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        Ok(provinces)
+    }
+
+    /// Get cities by province (cached 24h)
+    pub async fn get_cities(&self, province_id: &str) -> Result<Vec<City>, AppError> {
+        let cache_key = format!("shipping:cities:{}", province_id);
+        let mut conn = self.redis.get_multiplexed_async_connection()
+            .await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        // Try cache
+        if let Ok(cached) = conn.get::<_, String>(&cache_key).await {
+            if let Ok(cities) = serde_json::from_str::<Vec<City>>(&cached) {
+                return Ok(cities);
+            }
+        }
+
+        // Fetch from API
+        let response = self.http_client
+            .get(format!("https://rajaongkir.komerce.id/api/v1/destination/city/{}", province_id))
+            .header("key", &self.api_key)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("RajaOngkir API error: {}", e)))?;
+
+        let body: RajaOngkirCityResponse = response.json().await
+            .map_err(|e| AppError::Internal(format!("Parse error: {}", e)))?;
+
+        if body.meta.code != 200 {
+            return Err(AppError::Internal(format!("RajaOngkir error: {}", body.meta.message)));
+        }
+
+        let cities: Vec<City> = body.data.into_iter().map(|c| City {
+            city_id: c.id.to_string(),
+            province_id: province_id.to_string(),
+            province: String::new(), // Not provided by API
+            city_name: c.name,
+            postal_code: String::new(), // Not provided by API
+        }).collect();
+
+        // Cache 24h
+        let serialized = serde_json::to_string(&cities)
+            .map_err(|e| AppError::Internal(format!("Serialization error: {}", e)))?;
+        let _: () = conn.set_ex(&cache_key, serialized, 86400).await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        Ok(cities)
+    }
+
+    /// Get districts by city (cached 24h)
+    pub async fn get_districts(&self, city_id: &str) -> Result<Vec<District>, AppError> {
+        let cache_key = format!("shipping:districts:{}", city_id);
+        let mut conn = self.redis.get_multiplexed_async_connection()
+            .await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        // Try cache
+        if let Ok(cached) = conn.get::<_, String>(&cache_key).await {
+            if let Ok(districts) = serde_json::from_str::<Vec<District>>(&cached) {
+                return Ok(districts);
+            }
+        }
+
+        // Fetch from API
+        let response = self.http_client
+            .get(format!("https://rajaongkir.komerce.id/api/v1/destination/district/{}", city_id))
+            .header("key", &self.api_key)
+            .send()
+            .await
+            .map_err(|e| AppError::Internal(format!("RajaOngkir API error: {}", e)))?;
+
+        let body: RajaOngkirDistrictResponse = response.json().await
+            .map_err(|e| AppError::Internal(format!("Parse error: {}", e)))?;
+
+        if body.meta.code != 200 {
+            return Err(AppError::Internal(format!("RajaOngkir error: {}", body.meta.message)));
+        }
+
+        let districts: Vec<District> = body.data.into_iter().map(|d| District {
+            district_id: d.id.to_string(),
+            city_id: city_id.to_string(),
+            city_name: String::new(), // Not provided by API
+            province: String::new(), // Not provided by API
+            district_name: d.name,
+        }).collect();
+
+        // Cache 24h
+        let serialized = serde_json::to_string(&districts)
+            .map_err(|e| AppError::Internal(format!("Serialization error: {}", e)))?;
+        let _: () = conn.set_ex(&cache_key, serialized, 86400).await
+            .map_err(|e| AppError::Internal(format!("Redis error: {}", e)))?;
+
+        Ok(districts)
     }
 }
