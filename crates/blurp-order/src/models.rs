@@ -17,6 +17,9 @@ pub struct Order {
     pub shipping_address: serde_json::Value,
     pub billing_address: Option<serde_json::Value>,
     pub notes: Option<String>,
+    pub courier_code: Option<String>,
+    pub service_code: Option<String>,
+    pub service_name: Option<String>,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
 }
@@ -58,6 +61,30 @@ pub struct CheckoutRequest {
     pub shipping_address: Address,
     pub billing_address: Option<Address>,
     pub notes: Option<String>,
+    pub courier_code: String,
+    pub service_code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShippingQuoteRequest {
+    pub shipping_address: Address,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShippingQuoteResponse {
+    pub subtotal_idr: i32,
+    pub total_weight_grams: i32,
+    pub shipping_options: Vec<ShippingOption>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShippingOption {
+    pub courier_code: String,
+    pub courier_name: String,
+    pub service_code: String,
+    pub service_name: String,
+    pub cost_idr: i32,
+    pub etd: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

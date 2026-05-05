@@ -70,6 +70,7 @@ pub enum PaymentProviderType {
 pub struct ShippingConfig {
     pub provider: ShippingProviderType,
     pub api_key: String,
+    pub origin_district_id: i32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

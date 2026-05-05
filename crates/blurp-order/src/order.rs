@@ -9,11 +9,87 @@ use uuid::Uuid;
 pub struct OrderService {
     pool: PgPool,
     shipping_service: ShippingService,
+    origin_district_id: i32,
 }
 
 impl OrderService {
-    pub fn new(pool: PgPool, shipping_service: ShippingService) -> Self {
-        Self { pool, shipping_service }
+    pub fn new(pool: PgPool, shipping_service: ShippingService, origin_district_id: i32) -> Self {
+        Self { pool, shipping_service, origin_district_id }
+    }
+
+    /// Calculate shipping quote with all courier options
+    pub async fn calculate_shipping_quote(
+        &self,
+        user_id: Uuid,
+        req: ShippingQuoteRequest,
+    ) -> Result<ShippingQuoteResponse, AppError> {
+        let cart_svc = CartService::new(self.pool.clone());
+        
+        // Get user's cart
+        let cart_id = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM cart.carts WHERE user_id = $1 LIMIT 1"
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(AppError::Database)?
+        .ok_or_else(|| AppError::BadRequest("Cart not found".into()))?;
+
+        let cart = cart_svc.get_summary(cart_id).await?;
+
+        if cart.line_items.is_empty() {
+            return Err(AppError::BadRequest("Cart is empty".into()));
+        }
+
+        // Calculate total weight from cart items
+        let mut total_weight_grams = 0;
+        for item in &cart.line_items {
+            let weight = sqlx::query_scalar::<_, Option<i32>>(
+                "SELECT COALESCE(v.weight_grams, p.weight_grams) 
+                 FROM catalog.variants v 
+                 JOIN catalog.products p ON p.id = v.product_id 
+                 WHERE v.id = $1"
+            )
+            .bind(item.variant_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(AppError::Database)?
+            .flatten()
+            .ok_or_else(|| AppError::BadRequest(
+                format!("Weight not configured for variant {}", item.variant_id)
+            ))?;
+            
+            total_weight_grams += weight * item.quantity;
+        }
+
+        // Get shipping costs for all couriers
+        let shipping_cost = self.shipping_service.calculate_cost(blurp_shipping::CostRequest {
+            origin_district_id: self.origin_district_id,
+            destination_district_id: req.shipping_address.district_id,
+            weight_grams: total_weight_grams,
+            couriers: vec!["jne".to_string(), "jnt".to_string(), "sicepat".to_string()],
+        }).await?;
+
+        // Flatten all services from all couriers
+        let mut shipping_options = Vec::new();
+        for courier in shipping_cost.costs {
+            for service in courier.services {
+                shipping_options.push(ShippingOption {
+                    courier_code: courier.courier_code.clone(),
+                    courier_name: courier.courier_name.clone(),
+                    service_code: service.service_code,
+                    service_name: service.service_name,
+                    cost_idr: service.cost_idr,
+                    etd: service.etd,
+                });
+            }
+        }
+
+        Ok(ShippingQuoteResponse {
+            subtotal_idr: cart.subtotal_idr,
+            total_weight_grams,
+            shipping_options,
+        })
     }
 
     /// Create order from cart
@@ -30,27 +106,45 @@ impl OrderService {
             return Err(AppError::BadRequest("Cart is empty".into()));
         }
 
-        // Calculate total weight from cart items
-        let total_weight_grams = cart.line_items.iter()
-            .map(|item| item.quantity * 500) // TODO: get actual weight from product
-            .sum::<i32>();
+        // Calculate total weight from cart items (resolve from variant → product)
+        let mut total_weight_grams = 0;
+        for item in &cart.line_items {
+            // Fetch variant and product to get weight
+            let weight = sqlx::query_scalar::<_, Option<i32>>(
+                "SELECT COALESCE(v.weight_grams, p.weight_grams) 
+                 FROM catalog.variants v 
+                 JOIN catalog.products p ON p.id = v.product_id 
+                 WHERE v.id = $1"
+            )
+            .bind(item.variant_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(AppError::Database)?
+            .flatten()
+            .ok_or_else(|| AppError::BadRequest(
+                format!("Weight not configured for variant {}", item.variant_id)
+            ))?;
+            
+            total_weight_grams += weight * item.quantity;
+        }
 
-        // Calculate shipping cost via RajaOngkir
-        // Origin: hardcoded warehouse district (Jakarta Selatan = 151)
+        // Calculate shipping cost for selected courier only
         let shipping_cost = self.shipping_service.calculate_cost(blurp_shipping::CostRequest {
-            origin_district_id: 151,
+            origin_district_id: self.origin_district_id,
             destination_district_id: req.shipping_address.district_id,
             weight_grams: total_weight_grams,
-            couriers: vec!["jne".to_string()], // Default to JNE REG
+            couriers: vec![req.courier_code.clone()],
         }).await?;
 
-        // Get cheapest service
-        let shipping_cost_idr = shipping_cost.costs
+        // Find selected service
+        let selected_service = shipping_cost.costs
             .iter()
-            .flat_map(|c| &c.services)
-            .map(|s| s.cost_idr)
-            .min()
-            .unwrap_or(15000); // Fallback to 15k
+            .find(|c| c.courier_code == req.courier_code)
+            .and_then(|c| c.services.iter().find(|s| s.service_code == req.service_code))
+            .ok_or_else(|| AppError::BadRequest("Invalid courier/service selection".into()))?;
+
+        let shipping_cost_idr = selected_service.cost_idr;
+        let service_name = selected_service.service_name.clone();
 
         let mut tx = self.pool.begin().await.map_err(AppError::Database)?;
 
@@ -66,8 +160,9 @@ impl OrderService {
         // Create order
         let order_id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO orders.orders 
-             (user_id, order_number, status, subtotal_idr, shipping_cost_idr, tax_idr, total_idr, shipping_address, billing_address, notes)
-             VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9)
+             (user_id, order_number, status, subtotal_idr, shipping_cost_idr, tax_idr, total_idr, 
+              shipping_address, billing_address, notes, courier_code, service_code, service_name)
+             VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
              RETURNING id"
         )
         .bind(user_id)
@@ -79,6 +174,9 @@ impl OrderService {
         .bind(serde_json::to_value(&req.shipping_address).unwrap())
         .bind(req.billing_address.as_ref().map(|a| serde_json::to_value(a).unwrap()))
         .bind(&req.notes)
+        .bind(&req.courier_code)
+        .bind(&req.service_code)
+        .bind(&service_name)
         .fetch_one(&mut *tx)
         .await
         .map_err(AppError::Database)?;

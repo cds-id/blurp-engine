@@ -68,8 +68,23 @@ pub async fn create_payment(
 /// POST /api/payments/webhook — Xendit webhook callback
 pub async fn webhook(
     State(state): State<PaymentState>,
+    headers: axum::http::HeaderMap,
     Json(callback): Json<XenditWebhookCallback>,
 ) -> Response {
+    // Verify X-Callback-Token header
+    let expected_token = dotenvy::var("BLURP__PAYMENT__WEBHOOK_SECRET")
+        .unwrap_or_default();
+    
+    let callback_token = headers
+        .get("x-callback-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    if !expected_token.is_empty() && callback_token != expected_token {
+        tracing::warn!("Webhook rejected: invalid callback token");
+        return AppError::Unauthorized.into_response();
+    }
+
     tracing::info!("Xendit webhook: {} status={}", callback.id, callback.status);
 
     match state.payment_service.handle_webhook(callback).await {

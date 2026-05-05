@@ -29,6 +29,7 @@ payment_expiry_secs = 900
 [shipping]
 provider = "rajaongkir"
 api_key = ""
+origin_district_id = 151
 
 [email]
 provider = "mailgun"

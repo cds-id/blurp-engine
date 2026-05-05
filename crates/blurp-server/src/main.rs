@@ -58,6 +58,7 @@ async fn main() -> anyhow::Result<()> {
     let order_state = order::OrderState {
         db: state.db.clone(),
         shipping_service,
+        origin_district_id: config.shipping.origin_district_id,
     };
 
     let payment_service = PaymentService::new(
@@ -92,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state.db.clone());
 
     let order_routes = axum::Router::new()
+        .route("/shipping-quote", axum::routing::post(order::shipping_quote))
         .route("/checkout", axum::routing::post(order::checkout))
         .route("/", axum::routing::get(order::list_orders))
         .route("/{id}", axum::routing::get(order::get_order))

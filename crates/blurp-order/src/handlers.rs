@@ -16,6 +16,7 @@ use uuid::Uuid;
 pub struct OrderState {
     pub db: PgPool,
     pub shipping_service: ShippingService,
+    pub origin_district_id: i32,
 }
 
 impl Clone for OrderState {
@@ -23,11 +24,30 @@ impl Clone for OrderState {
         Self {
             db: self.db.clone(),
             shipping_service: self.shipping_service.clone(),
+            origin_district_id: self.origin_district_id,
         }
     }
 }
 
 // ─── Checkout & Orders ─────────────────────────────────────
+
+/// POST /api/orders/shipping-quote — calculate shipping options
+pub async fn shipping_quote(
+    State(state): State<OrderState>,
+    TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    Json(req): Json<ShippingQuoteRequest>,
+) -> Response {
+    let user_id = match verify_jwt(auth.token()) {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
+    match svc.calculate_shipping_quote(user_id, req).await {
+        Ok(quote) => ApiResponse::success(quote).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
 
 /// POST /api/orders/checkout
 pub async fn checkout(
@@ -47,7 +67,7 @@ pub async fn checkout(
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(state.db, state.shipping_service);
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
     match svc.checkout(user_id, cart_id, req).await {
         Ok(order) => WithStatus(StatusCode::CREATED, ApiResponse::success(order)).into_response(),
         Err(e) => e.into_response(),
@@ -64,7 +84,7 @@ pub async fn list_orders(
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(state.db, state.shipping_service);
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
     match svc.list_orders(user_id).await {
         Ok(orders) => ApiResponse::success(orders).into_response(),
         Err(e) => e.into_response(),
@@ -82,7 +102,7 @@ pub async fn get_order(
         Err(e) => return e.into_response(),
     };
 
-    let svc = OrderService::new(state.db, state.shipping_service);
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
     match svc.get_order(order_id).await {
         Ok(order) => {
             // Verify ownership
