@@ -159,10 +159,12 @@ pub struct CreateAttribute {
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct ProductMedia {
     pub id: Uuid,
-    pub product_id: Uuid,
     pub media_id: Uuid,
-    pub sort_order: Option<i32>,
-    pub created_at: Option<DateTime<Utc>>,
+    pub position: i32,
+    pub is_primary: bool,
+    pub alt_text: Option<String>,
+    pub cdn_url: Option<String>,
+    pub content_type: String,
 }
 
 // ─── Pagination ─────────────────────────────────────────────

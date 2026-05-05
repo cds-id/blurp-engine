@@ -232,7 +232,12 @@ impl ProductService {
 
     async fn get_media(&self, product_id: Uuid) -> Result<Vec<ProductMedia>, AppError> {
         let media = sqlx::query_as::<_, ProductMedia>(
-            "SELECT * FROM catalog.product_media WHERE product_id = $1 ORDER BY sort_order"
+            "SELECT pm.id, pm.media_id, pm.position, pm.is_primary, pm.alt_text,
+                    ma.cdn_url, ma.content_type
+             FROM catalog.product_media pm
+             JOIN media.media_assets ma ON pm.media_id = ma.id
+             WHERE pm.product_id = $1
+             ORDER BY pm.position"
         )
         .bind(product_id)
         .fetch_all(&self.pool)

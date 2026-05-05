@@ -72,9 +72,11 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let media_routes = axum::Router::new()
-        .route("/products/{id}/media", axum::routing::post(media::upload_product_media))
+        .route("/products/{id}/media", axum::routing::post(media::upload_product_media).get(media::list_product_media))
+        .route("/products/{id}/media/{media_id}", axum::routing::put(media::update_product_media))
+        .route("/products/{id}/media/reorder", axum::routing::put(media::reorder_product_media))
+        .route("/products/{id}/variants/{variant_id}/media", axum::routing::post(media::upload_variant_media).get(media::list_variant_media))
         .route("/media/{id}", axum::routing::delete(media::delete_media))
-        .route("/products/{id}/media/reorder", axum::routing::put(media::reorder_media))
         .with_state(media_state);
 
     let catalog_routes = axum::Router::new()
