@@ -85,7 +85,10 @@ pub async fn list_products(
 ) -> Response {
     let svc = ProductService::new(pool);
     match svc.list(params).await {
-        Ok(list) => ApiResponse::success(list).into_response(),
+        Ok(list) => {
+            let meta = blurp_core::response::Meta::paginated(list.page, list.per_page, list.total as u64);
+            ApiResponse::success(list.items).with_meta(meta).into_response()
+        }
         Err(e) => e.into_response(),
     }
 }

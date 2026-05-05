@@ -21,7 +21,22 @@ pub struct Meta {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
     pub total: Option<u64>,
-    pub request_id: String,
+    pub total_pages: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+}
+
+impl Meta {
+    pub fn paginated(page: u32, per_page: u32, total: u64) -> Self {
+        let total_pages = ((total as f64) / (per_page as f64)).ceil() as u32;
+        Self {
+            page: Some(page),
+            per_page: Some(per_page),
+            total: Some(total),
+            total_pages: Some(total_pages),
+            request_id: None,
+        }
+    }
 }
 
 impl<T: Serialize> ApiResponse<T> {
