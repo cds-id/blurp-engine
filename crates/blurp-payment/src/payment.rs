@@ -1,4 +1,5 @@
 use crate::models::*;
+use blurp_catalog::stock::StockService;
 use blurp_core::error::AppError;
 use chrono::Utc;
 use sqlx::PgPool;
@@ -123,7 +124,7 @@ impl PaymentService {
         .await
         .map_err(AppError::Database)?;
 
-        // If paid, update order status to processing
+        // If paid, update order status to processing and confirm stock
         if callback.status == "PAID" {
             sqlx::query(
                 "UPDATE orders.orders SET status = 'processing', updated_at = NOW() WHERE id = $1"
@@ -133,7 +134,14 @@ impl PaymentService {
             .await
             .map_err(AppError::Database)?;
 
-            tracing::info!("Order {} marked as processing after payment", order_id);
+            // Confirm stock reservation -> deduct actual inventory
+            let stock_svc = StockService::new(self.pool.clone());
+            if let Err(e) = stock_svc.confirm_reservation(order_id).await {
+                tracing::error!("Failed to confirm stock for order {}: {:?}", order_id, e);
+                // Continue - order is paid, handle inventory manually if needed
+            }
+
+            tracing::info!("Order {} marked as processing, stock deducted", order_id);
         }
 
         Ok(())

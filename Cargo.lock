@@ -949,6 +949,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "blurp-auth",
+ "blurp-catalog",
  "blurp-core",
  "chrono",
  "dotenvy",

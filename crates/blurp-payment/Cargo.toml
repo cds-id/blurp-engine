@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 blurp-core = { path = "../blurp-core" }
 blurp-auth = { path = "../blurp-auth" }
+blurp-catalog = { path = "../blurp-catalog" }
 axum = { workspace = true }
 axum-extra = { workspace = true }
 chrono = { workspace = true }
