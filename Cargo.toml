@@ -11,6 +11,7 @@ members = [
     "crates/blurp-media",
     "crates/blurp-admin",
     "crates/blurp-worker",
+    "crates/blurp-notification",
     "crates/blurp-server",
 ]
 
