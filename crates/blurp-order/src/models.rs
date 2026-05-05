@@ -90,6 +90,7 @@ pub struct ShippingOption {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Address {
     pub name: String,
+    pub email: Option<String>,  // For guest order tracking
     pub phone: String,
     pub street: String,
     pub city: String,
