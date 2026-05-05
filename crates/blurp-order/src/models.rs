@@ -113,3 +113,17 @@ pub struct Fulfillment {
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
 }
+
+// ─── Guest Order Tracking ──────────────────────────────────
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GuestOrderToken {
+    pub order_id: String,
+    pub email: String,
+    pub exp: i64,  // Unix timestamp
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GuestOrderLookupRequest {
+    pub token: String,
+}

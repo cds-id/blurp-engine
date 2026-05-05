@@ -3,7 +3,9 @@ use blurp_cart::CartService;
 use blurp_catalog::stock::StockService;
 use blurp_core::error::AppError;
 use blurp_shipping::ShippingService;
-use chrono::Utc;
+use chrono::{Duration, Utc};
+use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -343,6 +345,93 @@ impl OrderService {
         let timestamp = Utc::now().format("%Y%m%d%H%M%S");
         let random: u32 = rand::random::<u32>() % 10000;
         Ok(format!("ORD-{}-{:04}", timestamp, random))
+    }
+
+    /// Generate guest order tracking token (valid 30 days)
+    pub async fn generate_guest_token(
+        &self,
+        order_id: Uuid,
+        email: &str,
+    ) -> Result<String, AppError> {
+        let secret = dotenvy::var("BLURP__AUTH__JWT_SECRET")
+            .unwrap_or_else(|_| "default-secret-change-me".to_string());
+        
+        let expires_at = Utc::now() + Duration::days(30);
+        
+        let claims = GuestOrderToken {
+            order_id: order_id.to_string(),
+            email: email.to_string(),
+            exp: expires_at.timestamp(),
+        };
+        
+        let token = encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(secret.as_bytes()),
+        )
+        .map_err(|e| AppError::Internal(format!("Token generation failed: {}", e)))?;
+        
+        // Store token hash for verification
+        let mut hasher = Sha256::new();
+        hasher.update(token.as_bytes());
+        let token_hash = hex::encode(hasher.finalize());
+        
+        sqlx::query(
+            "INSERT INTO orders.guest_order_tokens (order_id, token_hash, email, expires_at)
+             VALUES ($1, $2, $3, $4)"
+        )
+        .bind(order_id)
+        .bind(&token_hash)
+        .bind(email)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+        
+        Ok(token)
+    }
+
+    /// Verify guest token and return order
+    pub async fn get_order_by_guest_token(
+        &self,
+        token: &str,
+    ) -> Result<OrderDetail, AppError> {
+        let secret = dotenvy::var("BLURP__AUTH__JWT_SECRET")
+            .unwrap_or_else(|_| "default-secret-change-me".to_string());
+        
+        // Decode token
+        let token_data = decode::<GuestOrderToken>(
+            token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &Validation::default(),
+        )
+        .map_err(|_| AppError::Unauthorized)?;
+        
+        let claims = token_data.claims;
+        let order_id = Uuid::parse_str(&claims.order_id)
+            .map_err(|_| AppError::BadRequest("Invalid order ID".into()))?;
+        
+        // Verify token hash exists and not expired
+        let mut hasher = Sha256::new();
+        hasher.update(token.as_bytes());
+        let token_hash = hex::encode(hasher.finalize());
+        
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(
+                SELECT 1 FROM orders.guest_order_tokens 
+                WHERE token_hash = $1 AND expires_at > NOW()
+            )"
+        )
+        .bind(&token_hash)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+        
+        if !exists {
+            return Err(AppError::Unauthorized);
+        }
+        
+        self.get_order(order_id).await
     }
 }
 
