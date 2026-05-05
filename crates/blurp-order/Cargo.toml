@@ -1,0 +1,20 @@
+[package]
+name = "blurp-order"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+blurp-core = { path = "../blurp-core" }
+blurp-cart = { path = "../blurp-cart" }
+blurp-payment = { path = "../blurp-payment" }
+blurp-shipping = { path = "../blurp-shipping" }
+axum = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+validator = { workspace = true }
