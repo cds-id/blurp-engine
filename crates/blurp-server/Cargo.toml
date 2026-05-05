@@ -1,0 +1,31 @@
+[package]
+name = "blurp-server"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "blurp-server"
+path = "src/main.rs"
+
+[dependencies]
+blurp-core = { path = "../blurp-core" }
+blurp-auth = { path = "../blurp-auth" }
+blurp-catalog = { path = "../blurp-catalog" }
+blurp-cart = { path = "../blurp-cart" }
+blurp-order = { path = "../blurp-order" }
+blurp-payment = { path = "../blurp-payment" }
+blurp-shipping = { path = "../blurp-shipping" }
+blurp-media = { path = "../blurp-media" }
+blurp-admin = { path = "../blurp-admin" }
+blurp-worker = { path = "../blurp-worker" }
+anyhow = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+sqlx = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
