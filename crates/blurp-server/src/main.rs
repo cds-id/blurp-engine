@@ -1,5 +1,6 @@
 mod state;
 
+use blurp_admin::handlers as admin;
 use blurp_auth::AuthHandlers;
 use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
@@ -112,6 +113,14 @@ async fn main() -> anyhow::Result<()> {
         .route("/{order_id}", axum::routing::get(payment::get_payment))
         .with_state(payment_state);
 
+    let admin_routes = axum::Router::new()
+        .route("/settings/shipping", axum::routing::get(admin::get_shipping_settings))
+        .route("/settings/general", axum::routing::get(admin::get_general_settings))
+        .route("/orders", axum::routing::get(admin::list_all_orders))
+        .route("/orders/{id}/status", axum::routing::put(admin::update_order_status))
+        .route("/orders/{id}/fulfillment", axum::routing::put(admin::update_fulfillment))
+        .with_state(state.db.clone());
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -125,7 +134,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/cart", cart_routes)
         .nest("/api/orders", order_routes)
         .nest("/api/shipping", shipping_routes)
-        .nest("/api/payments", payment_routes);
+        .nest("/api/payments", payment_routes)
+        .nest("/api/admin", admin_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
