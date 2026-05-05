@@ -36,3 +36,4 @@ reqwest = { version = "0.12", features = ["json"] }
 tokio-test = "0.4"
 dotenvy = { workspace = true }
 serde_json = { workspace = true }
+chrono = { workspace = true }
