@@ -1,0 +1,185 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+// ─── Category ───────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Category {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub parent_id: Option<Uuid>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCategory {
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub parent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateCategory {
+    pub name: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub parent_id: Option<Option<Uuid>>,
+}
+
+// ─── Product ────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Product {
+    pub id: Uuid,
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub base_price_idr: i32,
+    pub weight_grams: i32,
+    pub sku: String,
+    pub is_active: Option<bool>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateProduct {
+    pub category_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub base_price_idr: i32,
+    pub weight_grams: i32,
+    pub sku: String,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub variants: Option<Vec<CreateVariant>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateProduct {
+    pub name: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub base_price_idr: Option<i32>,
+    pub weight_grams: Option<i32>,
+    pub sku: Option<String>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductDetail {
+    #[serde(flatten)]
+    pub product: Product,
+    pub variants: Vec<VariantDetail>,
+    pub media: Vec<ProductMedia>,
+}
+
+// ─── Variant ────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct Variant {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub name: String,
+    pub sku: String,
+    pub price_idr: i32,
+    pub stock: i32,
+    pub weight_grams: Option<i32>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateVariant {
+    pub name: String,
+    pub sku: String,
+    pub price_idr: i32,
+    pub stock: i32,
+    pub weight_grams: Option<i32>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub attributes: Option<Vec<CreateAttribute>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateVariant {
+    pub name: Option<String>,
+    pub sku: Option<String>,
+    pub price_idr: Option<i32>,
+    pub stock: Option<i32>,
+    pub weight_grams: Option<i32>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VariantDetail {
+    #[serde(flatten)]
+    pub variant: Variant,
+    pub attributes: Vec<VariantAttribute>,
+}
+
+// ─── Variant Attribute ──────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct VariantAttribute {
+    pub id: Uuid,
+    pub variant_id: Uuid,
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAttribute {
+    pub key: String,
+    pub value: String,
+}
+
+// ─── Product Media ──────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ProductMedia {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub media_id: Uuid,
+    pub sort_order: Option<i32>,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
+// ─── Pagination ─────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct ListParams {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub category_id: Option<Uuid>,
+    pub active_only: Option<bool>,
+    pub search: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaginatedList<T: Serialize> {
+    pub items: Vec<T>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+}

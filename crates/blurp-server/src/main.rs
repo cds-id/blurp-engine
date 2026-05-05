@@ -1,6 +1,7 @@
 mod state;
 
 use blurp_auth::AuthHandlers;
+use blurp_catalog::handlers as catalog;
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
 use blurp_auth::AppState;
@@ -36,6 +37,19 @@ async fn main() -> anyhow::Result<()> {
         config: Arc::new(config.clone()),
     };
 
+    let catalog_routes = axum::Router::new()
+        .route("/categories", axum::routing::post(catalog::create_category).get(catalog::list_categories))
+        .route("/categories/{slug}", axum::routing::get(catalog::get_category))
+        .route("/categories/{id}/edit", axum::routing::put(catalog::update_category))
+        .route("/categories/{id}/delete", axum::routing::delete(catalog::delete_category))
+        .route("/products", axum::routing::post(catalog::create_product).get(catalog::list_products))
+        .route("/products/{slug}", axum::routing::get(catalog::get_product))
+        .route("/products/{id}/edit", axum::routing::put(catalog::update_product))
+        .route("/products/{id}/delete", axum::routing::delete(catalog::delete_product))
+        .route("/products/{id}/variants", axum::routing::post(catalog::create_variant))
+        .route("/variants/{id}", axum::routing::put(catalog::update_variant).delete(catalog::delete_variant))
+        .with_state(state.db.clone());
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { "ok" }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -43,7 +57,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/register", axum::routing::post(AuthHandlers::register))
         .route("/api/auth/login", axum::routing::post(AuthHandlers::login))
         .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
-        .with_state(state);
+        .with_state(state)
+        .nest("/api/catalog", catalog_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
