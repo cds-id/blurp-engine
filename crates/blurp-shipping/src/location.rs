@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::models::RajaOngkirMeta;
 
 // ─── Location Search ───────────────────────────────────────
 
@@ -62,11 +63,4 @@ pub struct RajaOngkirDistrictResponse {
 pub struct RajaOngkirDistrict {
     pub id: i32,
     pub name: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RajaOngkirMeta {
-    pub message: String,
-    pub code: i32,
-    pub status: String,
 }

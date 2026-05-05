@@ -455,7 +455,9 @@ impl OrderService {
 
 #[derive(Debug, sqlx::FromRow)]
 struct OrderItemRow {
+    #[allow(dead_code)]
     id: Uuid,
+    #[allow(dead_code)]
     order_id: Uuid,
     variant_id: Uuid,
     quantity: i32,

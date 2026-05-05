@@ -79,7 +79,7 @@ impl EmailProvider for SmtpProvider {
         let to_mailbox: Mailbox = message.to.parse()
             .map_err(|e| AppError::Internal(format!("Invalid to address: {}", e)))?;
 
-        let mut email_builder = Message::builder()
+        let email_builder = Message::builder()
             .from(from_mailbox)
             .to(to_mailbox)
             .subject(&message.subject);

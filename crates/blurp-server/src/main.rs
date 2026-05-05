@@ -1,4 +1,4 @@
-mod state;
+mod openapi;
 
 use blurp_admin::handlers as admin;
 use blurp_auth::AuthHandlers;
@@ -178,7 +178,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/check/{variant_id}", axum::routing::get(wishlist::check_in_wishlist))
         .with_state(wishlist_state);
 
-    let app = axum::Router::new()
+    let mut app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
         .route("/api/auth/callback", axum::routing::post(AuthHandlers::magic_link_callback))
@@ -194,6 +194,15 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/shipping", shipping_routes)
         .nest("/api/payments", payment_routes)
         .nest("/api/admin", admin_routes);
+
+    // Add Swagger UI only in development
+    if matches!(config.app.environment, blurp_core::config::Env::Dev) {
+        use utoipa::OpenApi;
+        use utoipa_swagger_ui::SwaggerUi;
+        
+        tracing::info!("Swagger UI enabled at /swagger-ui");
+        app = app.merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", openapi::ApiDoc::openapi()));
+    }
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);

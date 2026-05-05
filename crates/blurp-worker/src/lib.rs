@@ -1,6 +1,5 @@
 use redis::AsyncCommands;
 use sqlx::PgPool;
-use std::sync::Arc;
 use tokio::time::{interval, Duration};
 
 pub mod error;
@@ -113,7 +112,7 @@ struct EmailJob {
     data: serde_json::Value,
 }
 
-async fn process_email(job: EmailJob, pool: &PgPool) -> Result<(), WorkerError> {
+async fn process_email(job: EmailJob, _pool: &PgPool) -> Result<(), WorkerError> {
     // Get email service from pool (would need Arc<EmailService> in state)
     // For now, we just log - actual implementation needs EmailService in shared state
     tracing::debug!(

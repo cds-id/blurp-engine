@@ -1,5 +1,5 @@
 use crate::models::{
-    CreateProduct, CreateVariant, ListParams, PaginatedList, Product, ProductDetail, ProductMedia,
+    CreateProduct, ListParams, PaginatedList, Product, ProductDetail, ProductMedia,
     UpdateProduct, Variant, VariantAttribute, VariantDetail,
 };
 use blurp_core::error::AppError;

@@ -1,7 +1,6 @@
 use crate::models::*;
 use blurp_core::error::AppError;
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -345,6 +344,7 @@ impl CartService {
 
 #[derive(Debug, sqlx::FromRow)]
 struct CartRow {
+    #[allow(dead_code)]
     id: Uuid,
     user_id: Option<Uuid>,
     guest_id: Option<String>,

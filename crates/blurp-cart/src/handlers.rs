@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use axum_extra::TypedHeader;
 use axum_extra::headers::{Authorization, authorization::Bearer};
-use blurp_auth::{Claims, JwtService};
+use blurp_auth::JwtService;
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
 use serde::Deserialize;
