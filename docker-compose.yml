@@ -9,9 +9,16 @@ services:
       POSTGRES_PASSWORD: blurp
       POSTGRES_DB: blurp
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - blurp_postgres_data:/var/lib/postgresql/data
+      - ./crates/blurp-auth/migrations:/migrations/auth
+      - ./crates/blurp-catalog/migrations:/migrations/catalog
+      - ./crates/blurp-cart/migrations:/migrations/cart
+      - ./crates/blurp-payment/migrations:/migrations/payment
+      - ./crates/blurp-media/migrations:/migrations/media
+      - ./crates/blurp-order/migrations:/migrations/orders
+      - ./crates/blurp-admin/migrations:/migrations/admin
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U blurp"]
       interval: 10s
@@ -22,7 +29,7 @@ services:
     image: redis:7-alpine
     container_name: blurp-redis
     ports:
-      - "6379:6379"
+      - "6380:6379"
     volumes:
       - blurp_redis_data:/data
     healthcheck:
