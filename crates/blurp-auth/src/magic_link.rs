@@ -15,7 +15,6 @@ impl MagicLinkService {
 
     pub async fn create(&self, email: &str) -> Result<String, AppError> {
         let token = Uuid::now_v7().to_string();
-        let token_hash = token[..32.min(token.len())].to_string();
         let expires_at = Utc::now() + Duration::seconds(self.ttl_secs as i64);
 
         sqlx::query(
@@ -24,7 +23,7 @@ impl MagicLinkService {
              ON CONFLICT (email) DO UPDATE SET token_hash = $2, expires_at = $3, used_at = NULL"
         )
         .bind(email)
-        .bind(&token_hash)
+        .bind(&token)
         .bind(expires_at)
         .execute(&self.pool)
         .await
@@ -34,16 +33,14 @@ impl MagicLinkService {
     }
 
     pub async fn verify(&self, email: &str, token: &str) -> Result<bool, AppError> {
-        let token_hash = token[..32.min(token.len())].to_string();
-
-        let result = sqlx::query_scalar::<_, i64>(
+        let result = sqlx::query_scalar::<_, i32>(
             "UPDATE auth.magic_links 
              SET used_at = now() 
              WHERE email = $1 AND token_hash = $2 AND expires_at > now() AND used_at IS NULL
              RETURNING 1"
         )
         .bind(email)
-        .bind(&token_hash)
+        .bind(token)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| AppError::Database(e))?;

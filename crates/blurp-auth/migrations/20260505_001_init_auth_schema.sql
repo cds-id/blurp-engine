@@ -25,7 +25,7 @@ CREATE TABLE auth.sessions (
 -- Magic links table
 CREATE TABLE auth.magic_links (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  email VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
   token_hash VARCHAR(255) UNIQUE NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   used_at TIMESTAMPTZ,
