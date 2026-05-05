@@ -10,10 +10,9 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Load config
+    eprintln!("[DEBUG] Loading config...");
     let config = BlurpConfig::load()?;
 
-    // Init tracing
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env())
         .json()
@@ -21,15 +20,14 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Starting Blurp Engine");
 
-    // Init database pool
+    eprintln!("[DEBUG] Creating database pool...");
     let db = PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&config.database.url)
-        .await?;
+        .max_connections(5)
+        .connect_lazy(&config.database.url)?;
 
-    tracing::info!("Connected to database");
+    tracing::info!("Database pool created");
 
-    // Init Redis client
+    eprintln!("[DEBUG] Connecting to Redis...");
     let redis = redis::Client::open(config.redis.url.clone())?;
     tracing::info!("Connected to Redis");
 
@@ -39,7 +37,6 @@ async fn main() -> anyhow::Result<()> {
         config: Arc::new(config.clone()),
     };
 
-    // Build router
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { "ok" }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -51,6 +48,7 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
+    
     axum::serve(listener, app).await?;
 
     Ok(())
