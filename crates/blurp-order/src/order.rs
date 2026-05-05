@@ -98,7 +98,7 @@ impl OrderService {
     /// Create order from cart
     pub async fn checkout(
         &self,
-        user_id: Uuid,
+        user_id: Option<Uuid>,
         cart_id: Uuid,
         req: CheckoutRequest,
     ) -> Result<OrderDetail, AppError> {

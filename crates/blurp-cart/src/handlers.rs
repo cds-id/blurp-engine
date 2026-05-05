@@ -19,8 +19,10 @@ use uuid::Uuid;
 pub async fn get_cart(
     State(db): State<PgPool>,
     bearer: Option<TypedHeader<Authorization<Bearer>>>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    let cart_id = match resolve_cart_id(&db, bearer.as_ref()).await {
+    let guest_id = headers.get("x-guest-id").and_then(|v| v.to_str().ok());
+    let cart_id = match resolve_cart_id(&db, bearer.as_ref(), guest_id).await {
         Ok(id) => id,
         Err(e) => return e.into_response(),
     };
@@ -35,9 +37,11 @@ pub async fn get_cart(
 pub async fn add_item(
     State(db): State<PgPool>,
     bearer: Option<TypedHeader<Authorization<Bearer>>>,
+    guest_id: axum::http::HeaderMap,
     Json(req): Json<AddCartItem>,
 ) -> Response {
-    let cart_id = match resolve_cart_id(&db, bearer.as_ref()).await {
+    let guest_id_str = guest_id.get("x-guest-id").and_then(|v| v.to_str().ok());
+    let cart_id = match resolve_cart_id(&db, bearer.as_ref(), guest_id_str).await {
         Ok(id) => id,
         Err(e) => return e.into_response(),
     };
@@ -77,8 +81,10 @@ pub async fn remove_item(
 pub async fn clear_cart(
     State(db): State<PgPool>,
     bearer: Option<TypedHeader<Authorization<Bearer>>>,
+    headers: axum::http::HeaderMap,
 ) -> Response {
-    let cart_id = match resolve_cart_id(&db, bearer.as_ref()).await {
+    let guest_id = headers.get("x-guest-id").and_then(|v| v.to_str().ok());
+    let cart_id = match resolve_cart_id(&db, bearer.as_ref(), guest_id).await {
         Ok(id) => id,
         Err(e) => return e.into_response(),
     };
@@ -141,6 +147,7 @@ fn verify_jwt(token: &str) -> Result<Uuid, AppError> {
 async fn resolve_cart_id(
     db: &PgPool,
     bearer: Option<&TypedHeader<Authorization<Bearer>>>,
+    guest_id: Option<&str>,
 ) -> Result<Uuid, AppError> {
     let svc = CartService::new(db.clone());
 
@@ -153,8 +160,11 @@ async fn resolve_cart_id(
         }
     }
 
-    // Guest fallback — anonymous
-    svc.ensure_guest_cart("anonymous-guest").await
+    // Guest fallback — use client-provided guest ID or reject
+    match guest_id {
+        Some(id) if !id.is_empty() => svc.ensure_guest_cart(id).await,
+        _ => Err(AppError::BadRequest("Missing X-Guest-ID header for guest cart".to_string())),
+    }
 }
 
 #[derive(Debug, Deserialize)]

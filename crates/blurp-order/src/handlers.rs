@@ -56,19 +56,40 @@ pub async fn shipping_quote(
 /// POST /api/orders/checkout
 pub async fn checkout(
     State(state): State<OrderState>,
-    TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    bearer: Option<TypedHeader<Authorization<Bearer>>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<CheckoutRequest>,
 ) -> Response {
-    let user_id = match verify_jwt(auth.token()) {
-        Ok(id) => id,
-        Err(e) => return e.into_response(),
-    };
-
-    // Get user's cart
-    let cart_svc = blurp_cart::CartService::new(state.db.clone());
-    let cart_id = match cart_svc.ensure_user_cart(user_id).await {
-        Ok(id) => id,
-        Err(e) => return e.into_response(),
+    let guest_id = headers.get("x-guest-id").and_then(|v| v.to_str().ok());
+    
+    // Resolve user_id and cart_id
+    let (user_id, cart_id) = match (bearer, guest_id) {
+        // Authenticated user
+        (Some(auth), _) => {
+            let user_id = match verify_jwt(auth.token()) {
+                Ok(id) => id,
+                Err(e) => return e.into_response(),
+            };
+            let cart_svc = blurp_cart::CartService::new(state.db.clone());
+            let cart_id = match cart_svc.ensure_user_cart(user_id).await {
+                Ok(id) => id,
+                Err(e) => return e.into_response(),
+            };
+            (Some(user_id), cart_id)
+        },
+        // Guest checkout
+        (None, Some(gid)) => {
+            let cart_svc = blurp_cart::CartService::new(state.db.clone());
+            let cart_id = match cart_svc.ensure_guest_cart(gid).await {
+                Ok(id) => id,
+                Err(e) => return e.into_response(),
+            };
+            (None, cart_id)
+        },
+        // Neither auth nor guest ID
+        (None, None) => {
+            return AppError::BadRequest("Missing Authorization or X-Guest-ID header".to_string()).into_response();
+        }
     };
 
     let email_for_notification = req.shipping_address.email.clone();
@@ -192,7 +213,7 @@ pub async fn get_order(
     match svc.get_order(order_id).await {
         Ok(order) => {
             // Verify ownership
-            if order.order.user_id != user_id {
+            if order.order.user_id != Some(user_id) {
                 return AppError::Forbidden.into_response();
             }
             ApiResponse::success(order).into_response()
