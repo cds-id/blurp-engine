@@ -8,6 +8,8 @@ use blurp_media::{handlers as media, MediaState, MediaUploader};
 use blurp_order::handlers as order;
 use blurp_payment::{handlers as payment, PaymentService, PaymentState};
 use blurp_shipping::{handlers as shipping, ShippingService, ShippingState};
+use blurp_wishlist::{handlers as wishlist, WishlistService, WishlistState};
+use blurp_worker;
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
 use blurp_auth::AppState;
@@ -40,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
     // Setup email service (try Mailgun first, fall back to SMTP)
     let email_service: Option<Arc<blurp_notification::EmailService>> = {
         use blurp_notification::{EmailService, MailgunProvider, SmtpProvider};
-        
+
         if let Ok(provider) = MailgunProvider::from_env() {
             tracing::info!("Email: Mailgun configured");
             Some(Arc::new(EmailService::new(Box::new(provider))))
@@ -60,6 +62,9 @@ async fn main() -> anyhow::Result<()> {
         email: email_service,
     };
 
+    // Start background workers
+    blurp_worker::start_workers(state.db.clone(), state.redis.clone());
+
     let uploader = Arc::new(MediaUploader::new(&config));
     let media_state = MediaState {
         db: state.db.clone(),
@@ -77,6 +82,7 @@ async fn main() -> anyhow::Result<()> {
         db: state.db.clone(),
         shipping_service,
         origin_district_id: config.shipping.origin_district_id,
+        email: state.email.clone(),
     };
 
     let payment_service = PaymentService::new(
@@ -133,13 +139,44 @@ async fn main() -> anyhow::Result<()> {
         .route("/{order_id}", axum::routing::get(payment::get_payment))
         .with_state(payment_state);
 
+    let admin_state = admin::AdminState {
+        db: state.db.clone(),
+        email: state.email.clone(),
+    };
     let admin_routes = axum::Router::new()
+        // Dashboard & Reports
+        .route("/dashboard", axum::routing::get(admin::dashboard))
+        .route("/reports/revenue", axum::routing::get(admin::revenue_report))
+        .route("/reports/products", axum::routing::get(admin::product_report))
+        // Users
+        .route("/users", axum::routing::get(admin::list_users))
+        .route("/users/{id}", axum::routing::get(admin::get_user).put(admin::update_user).delete(admin::delete_user))
+        // Orders
+        .route("/orders", axum::routing::get(admin::list_orders))
+        .route("/orders/{id}", axum::routing::get(admin::get_order))
+        .route("/orders/{id}/status", axum::routing::put(admin::update_order_status))
+        .route("/orders/{id}/ship", axum::routing::put(admin::ship_order))
+        // Products
+        .route("/products", axum::routing::get(admin::list_products))
+        .route("/products/{id}", axum::routing::get(admin::get_product).put(admin::update_product).delete(admin::delete_product))
+        // Variants
+        .route("/variants/{id}", axum::routing::put(admin::update_variant))
+        .route("/variants/{id}/stock", axum::routing::put(admin::update_stock))
+        // Settings
         .route("/settings/shipping", axum::routing::get(admin::get_shipping_settings))
         .route("/settings/general", axum::routing::get(admin::get_general_settings))
-        .route("/orders", axum::routing::get(admin::list_all_orders))
-        .route("/orders/{id}/status", axum::routing::put(admin::update_order_status))
-        .route("/orders/{id}/fulfillment", axum::routing::put(admin::update_fulfillment))
-        .with_state(state.db.clone());
+        .with_state(admin_state);
+
+    let wishlist_service = WishlistService::new(state.db.clone());
+    let wishlist_state = WishlistState {
+        service: wishlist_service,
+    };
+    let wishlist_routes = axum::Router::new()
+        .route("/", axum::routing::get(wishlist::get_wishlist).post(wishlist::add_to_wishlist).delete(wishlist::remove_from_wishlist))
+        .route("/clear", axum::routing::delete(wishlist::clear_wishlist))
+        .route("/merge", axum::routing::post(wishlist::merge_wishlist))
+        .route("/check/{variant_id}", axum::routing::get(wishlist::check_in_wishlist))
+        .with_state(wishlist_state);
 
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
@@ -152,6 +189,7 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/catalog", catalog_routes)
         .nest("/api/catalog", media_routes)
         .nest("/api/cart", cart_routes)
+        .nest("/api/wishlist", wishlist_routes)
         .nest("/api/orders", order_routes)
         .nest("/api/shipping", shipping_routes)
         .nest("/api/payments", payment_routes)
@@ -159,7 +197,7 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
-    
+
     axum::serve(listener, app).await?;
 
     Ok(())

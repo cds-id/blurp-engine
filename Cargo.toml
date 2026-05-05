@@ -10,6 +10,7 @@ members = [
     "crates/blurp-shipping",
     "crates/blurp-media",
     "crates/blurp-admin",
+    "crates/blurp-wishlist",
     "crates/blurp-worker",
     "crates/blurp-notification",
     "crates/blurp-server",

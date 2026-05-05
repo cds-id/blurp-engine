@@ -18,6 +18,7 @@ blurp-payment = { path = "../blurp-payment" }
 blurp-shipping = { path = "../blurp-shipping" }
 blurp-media = { path = "../blurp-media" }
 blurp-admin = { path = "../blurp-admin" }
+blurp-wishlist = { path = "../blurp-wishlist" }
 blurp-worker = { path = "../blurp-worker" }
 anyhow = { workspace = true }
 axum = { workspace = true }

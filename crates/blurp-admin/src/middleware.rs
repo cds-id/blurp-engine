@@ -1,7 +1,3 @@
-use axum::extract::State;
-use axum::response::{IntoResponse, Response};
-use axum_extra::headers::{Authorization, authorization::Bearer};
-use axum_extra::TypedHeader;
 use blurp_auth::JwtService;
 use blurp_core::error::AppError;
 use sqlx::PgPool;

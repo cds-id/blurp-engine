@@ -7,6 +7,7 @@ edition.workspace = true
 blurp-core = { path = "../blurp-core" }
 blurp-auth = { path = "../blurp-auth" }
 blurp-catalog = { path = "../blurp-catalog" }
+blurp-notification = { path = "../blurp-notification" }
 blurp-order = { path = "../blurp-order" }
 blurp-payment = { path = "../blurp-payment" }
 async-trait = { workspace = true }

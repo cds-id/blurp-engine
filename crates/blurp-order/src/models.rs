@@ -39,6 +39,8 @@ pub struct OrderDetail {
     #[serde(flatten)]
     pub order: Order,
     pub items: Vec<OrderItemDetail>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guest_tracking_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

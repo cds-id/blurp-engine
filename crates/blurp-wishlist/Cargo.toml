@@ -1,0 +1,20 @@
+[package]
+name = "blurp-wishlist"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+blurp-core = { path = "../blurp-core" }
+blurp-auth = { path = "../blurp-auth" }
+axum-extra = { workspace = true }
+dotenvy = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }

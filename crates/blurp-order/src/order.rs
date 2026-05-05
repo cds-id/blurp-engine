@@ -239,15 +239,22 @@ impl OrderService {
         tx.commit().await.map_err(AppError::Database)?;
 
         // Generate guest tracking token if email provided
-        if let Some(ref email) = req.shipping_address.email {
-            if let Err(e) = self.generate_guest_token(order_id, email).await {
-                tracing::warn!("Failed to generate guest token: {:?}", e);
-                // Non-fatal - order still created
+        let guest_token = if let Some(ref email) = req.shipping_address.email {
+            match self.generate_guest_token(order_id, email).await {
+                Ok(token) => Some(token),
+                Err(e) => {
+                    tracing::warn!("Failed to generate guest token: {:?}", e);
+                    None
+                }
             }
-        }
+        } else {
+            None
+        };
 
         // Fetch full order detail
-        self.get_order(order_id).await
+        let mut order = self.get_order(order_id).await?;
+        order.guest_tracking_token = guest_token;
+        Ok(order)
     }
 
     /// Get order by ID
@@ -293,6 +300,7 @@ impl OrderService {
         Ok(OrderDetail {
             order,
             items: item_details,
+            guest_tracking_token: None,
         })
     }
 

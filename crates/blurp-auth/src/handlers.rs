@@ -139,14 +139,25 @@ impl AuthHandlers {
         };
 
         match jwt_service.issue(user_id, req.email.clone()) {
-            Ok(token) => WithStatus(
-                StatusCode::CREATED,
-                ApiResponse::success(AuthResponse {
-                    access_token: token,
-                    user_id: user_id.to_string(),
-                    email: req.email,
-                }),
-            ).into_response(),
+            Ok(token) => {
+                // Send welcome email
+                if let Some(ref email_svc) = state.email {
+                    let name = req.name.clone().unwrap_or_else(|| req.username.clone());
+                    let data = blurp_notification::models::WelcomeData { name };
+                    if let Err(e) = email_svc.send_welcome(&req.email, data).await {
+                        tracing::error!("Failed to send welcome email: {:?}", e);
+                    }
+                }
+                
+                WithStatus(
+                    StatusCode::CREATED,
+                    ApiResponse::success(AuthResponse {
+                        access_token: token,
+                        user_id: user_id.to_string(),
+                        email: req.email,
+                    }),
+                ).into_response()
+            }
             Err(e) => AppError::Internal(e.to_string()).into_response(),
         }
     }

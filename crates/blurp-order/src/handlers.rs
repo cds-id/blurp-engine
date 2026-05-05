@@ -9,14 +9,17 @@ use axum_extra::headers::{Authorization, authorization::Bearer};
 use blurp_auth::JwtService;
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
+use blurp_notification::EmailService;
 use blurp_shipping::ShippingService;
 use sqlx::PgPool;
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub struct OrderState {
     pub db: PgPool,
     pub shipping_service: ShippingService,
     pub origin_district_id: i32,
+    pub email: Option<Arc<EmailService>>,
 }
 
 impl Clone for OrderState {
@@ -25,6 +28,7 @@ impl Clone for OrderState {
             db: self.db.clone(),
             shipping_service: self.shipping_service.clone(),
             origin_district_id: self.origin_district_id,
+            email: self.email.clone(),
         }
     }
 }
@@ -67,11 +71,93 @@ pub async fn checkout(
         Err(e) => return e.into_response(),
     };
 
+    let email_for_notification = req.shipping_address.email.clone();
     let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
+    
     match svc.checkout(user_id, cart_id, req).await {
-        Ok(order) => WithStatus(StatusCode::CREATED, ApiResponse::success(order)).into_response(),
+        Ok(order) => {
+            // Send order confirmation email
+            if let Some(ref email_svc) = state.email {
+                if let Some(ref email) = email_for_notification {
+                    let guest_token = order.guest_tracking_token.as_deref();
+                    let _ = send_order_emails(email_svc, email, &order, guest_token).await;
+                }
+            }
+            WithStatus(StatusCode::CREATED, ApiResponse::success(order)).into_response()
+        }
         Err(e) => e.into_response(),
     }
+}
+
+async fn send_order_emails(
+    email_svc: &EmailService,
+    to_email: &str,
+    order: &OrderDetail,
+    guest_token: Option<&str>,
+) {
+    use blurp_notification::models::{OrderConfirmationData, OrderItemData, GuestTrackingData};
+    
+    // Build items list
+    let items: Vec<OrderItemData> = order.items.iter().map(|item| {
+        OrderItemData {
+            product_name: item.product_name.clone(),
+            variant_name: item.variant_name.clone(),
+            quantity: item.quantity,
+            price_idr: item.subtotal_idr as i64,
+        }
+    }).collect();
+    
+    // Extract name from shipping address JSON
+    let shipping_json = &order.order.shipping_address;
+    let name = shipping_json.get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Customer")
+        .to_string();
+    
+    // Format shipping address
+    let shipping_addr = format_shipping_address(shipping_json);
+    
+    // Build tracking link if guest token exists
+    let base_url = dotenvy::var("BLURP__APP__BASE_URL")
+        .unwrap_or_else(|_| "https://sorastore.com".to_string());
+    let tracking_link = guest_token.map(|t| format!("{}/track?token={}", base_url, t));
+    
+    // Send order confirmation
+    let data = OrderConfirmationData {
+        name: name.clone(),
+        order_number: order.order.order_number.clone(),
+        total_idr: order.order.total_idr as i64,
+        items,
+        shipping_address: shipping_addr,
+        tracking_link: tracking_link.clone(),
+    };
+    
+    if let Err(e) = email_svc.send_order_confirmation(to_email, data).await {
+        tracing::error!("Failed to send order confirmation: {:?}", e);
+    }
+    
+    // Send guest tracking email if token exists
+    if let Some(token) = guest_token {
+        let data = GuestTrackingData {
+            name,
+            order_number: order.order.order_number.clone(),
+            tracking_link: format!("{}/track?token={}", base_url, token),
+        };
+        if let Err(e) = email_svc.send_guest_tracking(to_email, data).await {
+            tracing::error!("Failed to send guest tracking email: {:?}", e);
+        }
+    }
+}
+
+fn format_shipping_address(addr: &serde_json::Value) -> String {
+    let name = addr.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let phone = addr.get("phone").and_then(|v| v.as_str()).unwrap_or("");
+    let street = addr.get("street").and_then(|v| v.as_str()).unwrap_or("");
+    let city = addr.get("city").and_then(|v| v.as_str()).unwrap_or("");
+    let province = addr.get("province").and_then(|v| v.as_str()).unwrap_or("");
+    let postal = addr.get("postal_code").and_then(|v| v.as_str()).unwrap_or("");
+    
+    format!("{name}\n{phone}\n{street}\n{city}, {province} {postal}")
 }
 
 /// GET /api/orders
