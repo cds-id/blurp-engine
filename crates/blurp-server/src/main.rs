@@ -2,6 +2,7 @@ mod state;
 
 use blurp_auth::AuthHandlers;
 use blurp_catalog::handlers as catalog;
+use blurp_media::{handlers as media, MediaState, MediaUploader};
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
 use blurp_auth::AppState;
@@ -37,6 +38,18 @@ async fn main() -> anyhow::Result<()> {
         config: Arc::new(config.clone()),
     };
 
+    let uploader = Arc::new(MediaUploader::new(&config));
+    let media_state = MediaState {
+        db: state.db.clone(),
+        uploader,
+    };
+
+    let media_routes = axum::Router::new()
+        .route("/products/{id}/media", axum::routing::post(media::upload_product_media))
+        .route("/media/{id}", axum::routing::delete(media::delete_media))
+        .route("/products/{id}/media/reorder", axum::routing::put(media::reorder_media))
+        .with_state(media_state);
+
     let catalog_routes = axum::Router::new()
         .route("/categories", axum::routing::post(catalog::create_category).get(catalog::list_categories))
         .route("/categories/{slug}", axum::routing::get(catalog::get_category))
@@ -58,7 +71,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/login", axum::routing::post(AuthHandlers::login))
         .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
         .with_state(state)
-        .nest("/api/catalog", catalog_routes);
+        .nest("/api/catalog", catalog_routes)
+        .nest("/api/catalog", media_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);
