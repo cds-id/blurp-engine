@@ -19,12 +19,14 @@ async fn main() -> anyhow::Result<()> {
 
     let config = BlurpConfig::load()?;
 
-    tracing::info!("Creating database pool (lazy)...");
+    tracing::info!("Creating database pool...");
+    
+    // Use connect_lazy to avoid blocking on startup
     let db = PgPoolOptions::new()
         .max_connections(5)
         .connect_lazy(&config.database.url)?;
 
-    tracing::info!("Connected to database");
+    tracing::info!("Database pool created");
 
     let redis = redis::Client::open(config.redis.url.clone())?;
     tracing::info!("Connected to Redis");

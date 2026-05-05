@@ -31,9 +31,9 @@ tower = { version = "0.5" }
 tower-http = { version = "0.6", features = ["cors", "compression-br", "compression-gzip", "trace", "timeout", "limit"] }
 
 # Database
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
-
-# Redis
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "uuid", "chrono", "json", "migrate"] }
+tokio-postgres = "0.7"
+deadpool-postgres = "0.14"
 redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
 
 # Serialization
