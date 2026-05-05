@@ -72,7 +72,7 @@ pub async fn dashboard(
         .fetch_one(&state.db).await.unwrap_or((0,));
     let orders: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM orders.orders")
         .fetch_one(&state.db).await.unwrap_or((0,));
-    let products: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE deleted_at IS NULL")
+    let products: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE is_active = true")
         .fetch_one(&state.db).await.unwrap_or((0,));
     let revenue: (i64,) = sqlx::query_as("SELECT COALESCE(SUM(total_idr), 0)::BIGINT FROM orders.orders WHERE status IN ('processing', 'shipped', 'delivered')")
         .fetch_one(&state.db).await.unwrap_or((0,));
@@ -149,12 +149,13 @@ pub async fn product_report(
     };
 
     let report = sqlx::query_as::<_, ProductSalesData>(
-        "SELECT oi.product_id, p.name as product_name, SUM(oi.quantity)::BIGINT as units_sold, SUM(oi.subtotal_idr)::BIGINT as total_revenue_idr
+        "SELECT p.id as product_id, p.name as product_name, SUM(oi.quantity)::BIGINT as units_sold, SUM(oi.quantity * oi.unit_price_idr)::BIGINT as total_revenue_idr
          FROM orders.order_items oi
          JOIN orders.orders o ON o.id = oi.order_id
-         JOIN catalog.products p ON p.id = oi.product_id
+         JOIN catalog.variants v ON v.id = oi.variant_id
+         JOIN catalog.products p ON p.id = v.product_id
          WHERE o.status IN ('processing', 'shipped', 'delivered')
-         GROUP BY oi.product_id, p.name
+         GROUP BY p.id, p.name
          ORDER BY units_sold DESC LIMIT 20"
     )
     .fetch_all(&state.db)
@@ -173,10 +174,10 @@ pub async fn product_report(
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct AdminUser {
     pub id: Uuid,
-    pub username: String,
+    pub username: Option<String>,
     pub email: Option<String>,
-    pub is_admin: bool,
-    pub is_guest: bool,
+    pub is_admin: Option<bool>,
+    pub is_guest: Option<bool>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -317,14 +318,14 @@ pub async fn list_orders(
         let t: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM orders.orders WHERE status = $1")
             .bind(&status).fetch_one(&state.db).await.unwrap_or((0,));
         let o = sqlx::query_as::<_, AdminOrder>(
-            "SELECT id, user_id, order_number, status, total_idr, shipping_address, courier_code, tracking_number, created_at FROM orders.orders WHERE status = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+            "SELECT o.id, o.user_id, o.order_number, o.status, o.total_idr, o.shipping_address, o.courier_code, f.tracking_number, o.created_at FROM orders.orders o LEFT JOIN orders.fulfillment f ON f.order_id = o.id WHERE o.status = $1 ORDER BY o.created_at DESC LIMIT $2 OFFSET $3"
         ).bind(&status).bind(limit).bind(offset).fetch_all(&state.db).await;
         (t, o)
     } else {
         let t: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM orders.orders")
             .fetch_one(&state.db).await.unwrap_or((0,));
         let o = sqlx::query_as::<_, AdminOrder>(
-            "SELECT id, user_id, order_number, status, total_idr, shipping_address, courier_code, tracking_number, created_at FROM orders.orders ORDER BY created_at DESC LIMIT $1 OFFSET $2"
+            "SELECT o.id, o.user_id, o.order_number, o.status, o.total_idr, o.shipping_address, o.courier_code, f.tracking_number, o.created_at FROM orders.orders o LEFT JOIN orders.fulfillment f ON f.order_id = o.id ORDER BY o.created_at DESC LIMIT $1 OFFSET $2"
         ).bind(limit).bind(offset).fetch_all(&state.db).await;
         (t, o)
     };
@@ -349,7 +350,7 @@ pub async fn get_order(
     };
 
     let order = sqlx::query_as::<_, AdminOrder>(
-        "SELECT id, user_id, order_number, status, total_idr, shipping_address, courier_code, tracking_number, created_at FROM orders.orders WHERE id = $1"
+        "SELECT o.id, o.user_id, o.order_number, o.status, o.total_idr, o.shipping_address, o.courier_code, f.tracking_number, o.created_at FROM orders.orders o LEFT JOIN orders.fulfillment f ON f.order_id = o.id WHERE o.id = $1"
     ).bind(order_id).fetch_optional(&state.db).await;
 
     match order {
@@ -396,9 +397,19 @@ pub async fn ship_order(
         Err(e) => return e.into_response(),
     };
 
+    // Update order status
     let result = sqlx::query(
-        "UPDATE orders.orders SET status = 'shipped', courier_code = $1, tracking_number = $2, updated_at = NOW() WHERE id = $3"
-    ).bind(&req.courier).bind(&req.tracking_number).bind(order_id).execute(&state.db).await;
+        "UPDATE orders.orders SET status = 'shipped', courier_code = $1, updated_at = NOW() WHERE id = $2"
+    ).bind(&req.courier).bind(order_id).execute(&state.db).await;
+
+    if let Err(e) = result {
+        return AppError::Database(e).into_response();
+    }
+
+    // Update fulfillment with tracking info
+    let result = sqlx::query(
+        "UPDATE orders.fulfillment SET tracking_number = $1, courier = $2, shipped_at = NOW(), status = 'shipped', updated_at = NOW() WHERE order_id = $3"
+    ).bind(&req.tracking_number).bind(&req.courier).bind(order_id).execute(&state.db).await;
 
     if let Err(e) = result {
         return AppError::Database(e).into_response();
@@ -458,11 +469,11 @@ pub async fn list_products(
     let search = q.search.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
 
-    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE deleted_at IS NULL AND (name ILIKE $1 OR sku ILIKE $1)")
+    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM catalog.products WHERE (name ILIKE $1 OR sku ILIKE $1)")
         .bind(&search_pattern).fetch_one(&state.db).await.unwrap_or((0,));
 
     let products = sqlx::query_as::<_, AdminProduct>(
-        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE deleted_at IS NULL AND (name ILIKE $1 OR sku ILIKE $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE (name ILIKE $1 OR sku ILIKE $1) ORDER BY created_at DESC LIMIT $2 OFFSET $3"
     ).bind(&search_pattern).bind(limit).bind(offset).fetch_all(&state.db).await;
 
     match products {
@@ -503,7 +514,7 @@ pub async fn get_product(
     };
 
     let product = sqlx::query_as::<_, AdminProduct>(
-        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE id = $1 AND deleted_at IS NULL"
+        "SELECT id, name, slug, sku, base_price_idr, is_active, created_at FROM catalog.products WHERE id = $1"
     ).bind(product_id).fetch_optional(&state.db).await;
 
     match product {
@@ -537,7 +548,7 @@ pub async fn update_product(
     };
 
     let result = sqlx::query(
-        "UPDATE catalog.products SET name = COALESCE($1, name), base_price_idr = COALESCE($2, base_price_idr), is_active = COALESCE($3, is_active), updated_at = NOW() WHERE id = $4 AND deleted_at IS NULL"
+        "UPDATE catalog.products SET name = COALESCE($1, name), base_price_idr = COALESCE($2, base_price_idr), is_active = COALESCE($3, is_active), updated_at = NOW() WHERE id = $4"
     ).bind(&req.name).bind(req.base_price_idr).bind(req.is_active).bind(product_id).execute(&state.db).await;
 
     match result {
@@ -557,7 +568,7 @@ pub async fn delete_product(
         Err(e) => return e.into_response(),
     };
 
-    let result = sqlx::query("UPDATE catalog.products SET deleted_at = NOW() WHERE id = $1")
+    let result = sqlx::query("UPDATE catalog.products SET is_active = false, updated_at = NOW() WHERE id = $1")
         .bind(product_id).execute(&state.db).await;
 
     match result {
