@@ -127,3 +127,18 @@ fn verify_jwt(token: &str) -> Result<Uuid, AppError> {
     let claims = svc.verify(token)?;
     Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)
 }
+
+// ─── Guest Order Lookup ────────────────────────────────────
+
+/// POST /api/orders/guest/lookup
+pub async fn guest_order_lookup(
+    State(state): State<OrderState>,
+    Json(req): Json<GuestOrderLookupRequest>,
+) -> Response {
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
+    
+    match svc.get_order_by_guest_token(&req.token).await {
+        Ok(order) => ApiResponse::success(order).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
