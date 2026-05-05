@@ -306,7 +306,7 @@ impl CartService {
                     m.cdn_url AS image_url, p.base_price_idr, w.created_at
              FROM cart.wishlist_items w
              JOIN catalog.products p ON p.id = w.product_id
-             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.sort_order = 1
+             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.is_primary = true
              LEFT JOIN media.media_assets m ON m.id = pm.media_id
              WHERE w.user_id = $1
              ORDER BY w.created_at DESC"
@@ -327,7 +327,7 @@ impl CartService {
                     m.cdn_url AS image_url
              FROM catalog.variants v
              JOIN catalog.products p ON p.id = v.product_id
-             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.sort_order = 1
+             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.is_primary = true
              LEFT JOIN media.media_assets m ON m.id = pm.media_id
              WHERE v.id = $1"
         )

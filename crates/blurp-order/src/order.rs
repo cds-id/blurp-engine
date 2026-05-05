@@ -1,5 +1,6 @@
 use crate::models::*;
 use blurp_cart::CartService;
+use blurp_catalog::stock::StockService;
 use blurp_core::error::AppError;
 use blurp_shipping::ShippingService;
 use chrono::Utc;
@@ -146,6 +147,15 @@ impl OrderService {
         let shipping_cost_idr = selected_service.cost_idr;
         let service_name = selected_service.service_name.clone();
 
+        // Reserve stock for all cart items
+        let stock_svc = StockService::new(self.pool.clone());
+        let stock_items: Vec<(Uuid, i32)> = cart.line_items
+            .iter()
+            .map(|item| (item.variant_id, item.quantity))
+            .collect();
+        
+        let reservation_ids = stock_svc.reserve_stock_batch(&stock_items, None).await?;
+
         let mut tx = self.pool.begin().await.map_err(AppError::Database)?;
 
         // Generate order number
@@ -205,6 +215,18 @@ impl OrderService {
         .await
         .map_err(AppError::Database)?;
 
+        // Update stock reservations with order_id
+        for reservation_id in &reservation_ids {
+            sqlx::query(
+                "UPDATE catalog.stock_reservations SET order_id = $1 WHERE id = $2"
+            )
+            .bind(order_id)
+            .bind(reservation_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(AppError::Database)?;
+        }
+
         // Clear cart
         sqlx::query("DELETE FROM cart.cart_items WHERE cart_id = $1")
             .bind(cart_id)
@@ -237,7 +259,7 @@ impl OrderService {
              FROM orders.order_items oi
              JOIN catalog.variants v ON v.id = oi.variant_id
              JOIN catalog.products p ON p.id = v.product_id
-             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.sort_order = 1
+             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.is_primary = true
              LEFT JOIN media.media_assets m ON m.id = pm.media_id
              WHERE oi.order_id = $1"
         )

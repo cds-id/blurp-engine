@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 blurp-core = { path = "../blurp-core" }
 blurp-cart = { path = "../blurp-cart" }
+blurp-catalog = { path = "../blurp-catalog" }
 blurp-auth = { path = "../blurp-auth" }
 blurp-payment = { path = "../blurp-payment" }
 blurp-shipping = { path = "../blurp-shipping" }
