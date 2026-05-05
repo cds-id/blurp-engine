@@ -5,6 +5,7 @@ use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
 use blurp_media::{handlers as media, MediaState, MediaUploader};
 use blurp_order::handlers as order;
+use blurp_payment::{handlers as payment, PaymentService, PaymentState};
 use blurp_shipping::{handlers as shipping, ShippingService, ShippingState};
 use blurp_core::BlurpConfig;
 use sqlx::postgres::PgPoolOptions;
@@ -59,6 +60,15 @@ async fn main() -> anyhow::Result<()> {
         shipping_service,
     };
 
+    let payment_service = PaymentService::new(
+        state.db.clone(),
+        config.payment.api_key.clone(),
+    );
+    let payment_state = PaymentState {
+        db: state.db.clone(),
+        payment_service,
+    };
+
     let media_routes = axum::Router::new()
         .route("/products/{id}/media", axum::routing::post(media::upload_product_media))
         .route("/media/{id}", axum::routing::delete(media::delete_media))
@@ -94,6 +104,12 @@ async fn main() -> anyhow::Result<()> {
         .route("/districts", axum::routing::get(shipping::get_districts))
         .with_state(shipping_state);
 
+    let payment_routes = axum::Router::new()
+        .route("/", axum::routing::post(payment::create_payment))
+        .route("/webhook", axum::routing::post(payment::webhook))
+        .route("/{order_id}", axum::routing::get(payment::get_payment))
+        .with_state(payment_state);
+
     let app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
         .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
@@ -106,7 +122,8 @@ async fn main() -> anyhow::Result<()> {
         .nest("/api/catalog", media_routes)
         .nest("/api/cart", cart_routes)
         .nest("/api/orders", order_routes)
-        .nest("/api/shipping", shipping_routes);
+        .nest("/api/shipping", shipping_routes)
+        .nest("/api/payments", payment_routes);
 
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
     tracing::info!("Listening on {}", config.server.bind_addr);

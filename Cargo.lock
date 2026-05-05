@@ -942,8 +942,11 @@ name = "blurp-payment"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "axum-extra",
+ "blurp-auth",
  "blurp-core",
  "chrono",
+ "dotenvy",
  "reqwest",
  "serde",
  "serde_json",

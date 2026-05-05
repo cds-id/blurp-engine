@@ -1,5 +1,7 @@
-pub mod error;
+pub mod models;
+pub mod payment;
+pub mod handlers;
 
-pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("./migrations").run(pool).await
-}
+pub use models::*;
+pub use payment::PaymentService;
+pub use handlers::*;
