@@ -68,6 +68,17 @@ pub struct ChangePasswordRequest {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateProfileRequest {
     pub name: Option<String>,
     pub username: Option<String>,
@@ -264,6 +275,66 @@ impl AuthHandlers {
             req.phone.as_deref(),
         ).await {
             Ok(profile) => ApiResponse::success(profile).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// POST /api/auth/forgot-password
+    pub async fn forgot_password(
+        State(state): State<AppState>,
+        Json(req): Json<ForgotPasswordRequest>,
+    ) -> Response {
+        // Always return success to avoid email enumeration
+        let user = sqlx::query_as::<_, (uuid::Uuid, String)>(
+            "SELECT id, email FROM auth.users WHERE email = $1"
+        )
+        .bind(&req.email)
+        .fetch_optional(&state.db)
+        .await;
+
+        if let Ok(Some((user_id, _email))) = user {
+            let pwd_svc = PasswordService::new(state.db.clone());
+            if let Ok(token) = pwd_svc.create_reset_token(user_id).await {
+                let base_url = dotenvy::var("BLURP__APP__BASE_URL")
+                    .unwrap_or_else(|_| "https://sorastore.com".to_string());
+                let reset_link = format!("{}/auth/reset-password?token={}", base_url, token);
+
+                if let Some(ref email_svc) = state.email {
+                    let data = blurp_notification::models::PasswordResetData {
+                        name: req.email.split('@').next().unwrap_or("User").to_string(),
+                        reset_link,
+                        expires_in_minutes: 60,
+                    };
+                    if let Err(e) = email_svc.send_password_reset(&req.email, data).await {
+                        tracing::error!("Failed to send password reset email: {:?}", e);
+                    }
+                } else {
+                    tracing::info!("Password reset link (no email svc): {}", reset_link);
+                }
+            }
+        }
+
+        ApiResponse::success(serde_json::json!({
+            "message": "If the email exists, a reset link has been sent"
+        })).into_response()
+    }
+
+    /// POST /api/auth/reset-password
+    pub async fn reset_password(
+        State(state): State<AppState>,
+        Json(req): Json<ResetPasswordRequest>,
+    ) -> Response {
+        let pwd_svc = PasswordService::new(state.db.clone());
+
+        let user_id = match pwd_svc.verify_reset_token(&req.token).await {
+            Ok(id) => id,
+            Err(e) => return e.into_response(),
+        };
+
+        match pwd_svc.update_password(user_id, &req.new_password).await {
+            Ok(()) => ApiResponse::success(serde_json::json!({
+                "message": "Password has been reset"
+            })).into_response(),
             Err(e) => e.into_response(),
         }
     }

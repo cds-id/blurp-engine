@@ -186,6 +186,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/login", axum::routing::post(AuthHandlers::login))
         .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
         .route("/api/auth/refresh", axum::routing::post(AuthHandlers::refresh))
+        .route("/api/auth/forgot-password", axum::routing::post(AuthHandlers::forgot_password))
+        .route("/api/auth/reset-password", axum::routing::post(AuthHandlers::reset_password))
         .route("/api/users/me", axum::routing::get(AuthHandlers::me).put(AuthHandlers::update_me))
         .route("/api/users/me/password", axum::routing::post(AuthHandlers::change_password))
         .with_state(state)
