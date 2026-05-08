@@ -1,6 +1,5 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum_extra::headers::{Authorization, authorization::Bearer};
 use axum_extra::TypedHeader;
@@ -12,7 +11,6 @@ use crate::jwt::JwtService;
 /// Extractor for authenticated user (required)
 pub struct AuthUser(pub Uuid);
 
-#[async_trait::async_trait]
 impl<S> FromRequestParts<S> for AuthUser
 where
     S: Send + Sync,
@@ -44,7 +42,6 @@ where
 /// Extractor for optional authenticated user (guest or logged-in)
 pub struct OptionalAuthUser(pub Option<Uuid>);
 
-#[async_trait::async_trait]
 impl<S> FromRequestParts<S> for OptionalAuthUser
 where
     S: Send + Sync,

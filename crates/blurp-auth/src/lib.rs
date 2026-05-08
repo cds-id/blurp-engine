@@ -6,6 +6,7 @@ pub mod user;
 pub mod password;
 pub mod oauth;
 pub mod registration;
+pub mod extractors;
 pub mod handlers;
 pub mod state;
 

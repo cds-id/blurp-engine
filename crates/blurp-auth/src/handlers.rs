@@ -9,6 +9,7 @@ use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
 use blurp_notification::models::MagicLinkData;
 use crate::AppState;
+use crate::extractors::AuthUser;
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,6 +52,13 @@ pub struct LoginRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LogoutRequest {
     pub token: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UpdateProfileRequest {
+    pub name: Option<String>,
+    pub username: Option<String>,
+    pub phone: Option<String>,
 }
 
 pub struct AuthHandlers;
@@ -195,6 +203,37 @@ impl AuthHandlers {
                 email,
             }).into_response(),
             Err(e) => AppError::Internal(e.to_string()).into_response(),
+        }
+    }
+
+    /// GET /api/users/me
+    pub async fn me(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+    ) -> Response {
+        let svc = UserService::new(state.db.clone());
+        match svc.get_full_by_id(user_id).await {
+            Ok(Some(profile)) => ApiResponse::success(profile).into_response(),
+            Ok(None) => AppError::NotFound("User not found".to_string()).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// PUT /api/users/me
+    pub async fn update_me(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        Json(req): Json<UpdateProfileRequest>,
+    ) -> Response {
+        let svc = UserService::new(state.db.clone());
+        match svc.update_profile(
+            user_id,
+            req.name.as_deref(),
+            req.username.as_deref(),
+            req.phone.as_deref(),
+        ).await {
+            Ok(profile) => ApiResponse::success(profile).into_response(),
+            Err(e) => e.into_response(),
         }
     }
 
