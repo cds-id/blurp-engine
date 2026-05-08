@@ -1,7 +1,7 @@
 mod openapi;
 
 use blurp_admin::handlers as admin;
-use blurp_auth::AuthHandlers;
+use blurp_auth::handlers::*;
 use blurp_cart::handlers as cart;
 use blurp_catalog::handlers as catalog;
 use blurp_media::{handlers as media, MediaState, MediaUploader};
@@ -182,20 +182,20 @@ async fn main() -> anyhow::Result<()> {
 
     let mut app = axum::Router::new()
         .route("/health", axum::routing::get(|| async { axum::Json(serde_json::json!({"status": "ok"})) }))
-        .route("/api/auth/magic-link", axum::routing::post(AuthHandlers::request_magic_link))
-        .route("/api/auth/callback", axum::routing::post(AuthHandlers::magic_link_callback))
-        .route("/api/auth/register", axum::routing::post(AuthHandlers::register))
-        .route("/api/auth/login", axum::routing::post(AuthHandlers::login))
-        .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
-        .route("/api/auth/refresh", axum::routing::post(AuthHandlers::refresh))
-        .route("/api/auth/forgot-password", axum::routing::post(AuthHandlers::forgot_password))
-        .route("/api/auth/reset-password", axum::routing::post(AuthHandlers::reset_password))
-        .route("/api/users/me", axum::routing::get(AuthHandlers::me).put(AuthHandlers::update_me))
-        .route("/api/users/me/password", axum::routing::post(AuthHandlers::change_password))
-        .route("/api/users/me/addresses", axum::routing::get(AuthHandlers::list_addresses).post(AuthHandlers::create_address))
-        .route("/api/users/me/addresses/{id}", axum::routing::get(AuthHandlers::get_address).put(AuthHandlers::update_address).delete(AuthHandlers::delete_address))
-        .route("/api/users/me/addresses/{id}/default", axum::routing::put(AuthHandlers::set_default_address))
-        .route("/api/users/me/notifications", axum::routing::get(AuthHandlers::get_notifications).put(AuthHandlers::update_notifications))
+        .route("/api/auth/magic-link", axum::routing::post(request_magic_link))
+        .route("/api/auth/callback", axum::routing::post(magic_link_callback))
+        .route("/api/auth/register", axum::routing::post(register))
+        .route("/api/auth/login", axum::routing::post(login))
+        .route("/api/auth/logout", axum::routing::post(logout))
+        .route("/api/auth/refresh", axum::routing::post(refresh))
+        .route("/api/auth/forgot-password", axum::routing::post(forgot_password))
+        .route("/api/auth/reset-password", axum::routing::post(reset_password))
+        .route("/api/users/me", axum::routing::get(me).put(update_me))
+        .route("/api/users/me/password", axum::routing::post(change_password))
+        .route("/api/users/me/addresses", axum::routing::get(list_addresses).post(create_address))
+        .route("/api/users/me/addresses/{id}", axum::routing::get(get_address).put(update_address).delete(delete_address))
+        .route("/api/users/me/addresses/{id}/default", axum::routing::put(set_default_address))
+        .route("/api/users/me/notifications", axum::routing::get(get_notifications).put(update_notifications))
         .with_state(state)
         .nest("/api/catalog", catalog_routes)
         .nest("/api/catalog", media_routes)

@@ -18,7 +18,6 @@ pub use user::UserService;
 pub use password::PasswordService;
 pub use oauth::OAuthService;
 pub use registration::RegistrationService;
-pub use handlers::AuthHandlers;
 pub use state::AppState;
 
 pub async fn migrate(pool: &sqlx::PgPool) -> Result<(), sqlx::migrate::MigrateError> {

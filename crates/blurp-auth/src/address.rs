@@ -21,7 +21,7 @@ pub struct UserAddress {
     pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct CreateAddressRequest {
     pub label: Option<String>,
     pub name: String,
@@ -35,7 +35,7 @@ pub struct CreateAddressRequest {
     pub is_default: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct UpdateAddressRequest {
     pub label: Option<String>,
     pub name: Option<String>,

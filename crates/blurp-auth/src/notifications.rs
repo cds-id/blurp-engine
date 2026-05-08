@@ -15,7 +15,7 @@ pub struct NotificationPreferences {
     pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct UpdateNotificationPreferences {
     pub order_updates: Option<bool>,
     pub promotions: Option<bool>,
