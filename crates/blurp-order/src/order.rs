@@ -414,14 +414,29 @@ impl OrderService {
             )));
         }
 
-        // Release stock reservations
-        sqlx::query(
-            "UPDATE catalog.stock_reservations SET status = 'released', released_at = now() WHERE order_id = $1 AND status = 'reserved'"
+        // Release stock reservations (delete rows + restore variant stock)
+        let reservations = sqlx::query_as::<_, (Uuid, i32)>(
+            "SELECT variant_id, quantity FROM catalog.stock_reservations WHERE order_id = $1"
         )
         .bind(order_id)
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await
         .map_err(AppError::Database)?;
+
+        for (variant_id, qty) in &reservations {
+            sqlx::query("UPDATE catalog.variants SET stock = stock + $1 WHERE id = $2")
+                .bind(qty)
+                .bind(variant_id)
+                .execute(&self.pool)
+                .await
+                .map_err(AppError::Database)?;
+        }
+
+        sqlx::query("DELETE FROM catalog.stock_reservations WHERE order_id = $1")
+            .bind(order_id)
+            .execute(&self.pool)
+            .await
+            .map_err(AppError::Database)?;
 
         // Update order status
         sqlx::query(
@@ -481,19 +496,37 @@ impl OrderService {
             match stock {
                 Some(s) if s > 0 => {
                     let qty = item.quantity.min(s);
-                    // Upsert into cart
-                    sqlx::query(
-                        "INSERT INTO cart.cart_items (cart_id, variant_id, quantity)
-                         VALUES ($1, $2, $3)
-                         ON CONFLICT (cart_id, variant_id)
-                         DO UPDATE SET quantity = cart.cart_items.quantity + $3, updated_at = now()"
+                    // Check if already in cart
+                    let existing = sqlx::query_scalar::<_, i64>(
+                        "SELECT COUNT(*) FROM cart.cart_items WHERE cart_id = $1 AND variant_id = $2"
                     )
                     .bind(cart_id)
                     .bind(item.variant_id)
-                    .bind(qty)
-                    .execute(&self.pool)
+                    .fetch_one(&self.pool)
                     .await
                     .map_err(AppError::Database)?;
+
+                    if existing > 0 {
+                        sqlx::query(
+                            "UPDATE cart.cart_items SET quantity = quantity + $1, updated_at = now() WHERE cart_id = $2 AND variant_id = $3"
+                        )
+                        .bind(qty)
+                        .bind(cart_id)
+                        .bind(item.variant_id)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(AppError::Database)?;
+                    } else {
+                        sqlx::query(
+                            "INSERT INTO cart.cart_items (cart_id, variant_id, quantity) VALUES ($1, $2, $3)"
+                        )
+                        .bind(cart_id)
+                        .bind(item.variant_id)
+                        .bind(qty)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(AppError::Database)?;
+                    }
                     added += 1;
                 }
                 _ => {
