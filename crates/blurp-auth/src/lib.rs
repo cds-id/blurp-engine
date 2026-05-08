@@ -1,6 +1,7 @@
 pub mod address;
 pub mod email;
 pub mod error;
+pub mod notifications;
 pub mod jwt;
 pub mod magic_link;
 pub mod user;
