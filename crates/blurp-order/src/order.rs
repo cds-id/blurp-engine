@@ -229,6 +229,15 @@ impl OrderService {
             .map_err(AppError::Database)?;
         }
 
+        // Record order created event
+        sqlx::query(
+            "INSERT INTO orders.order_events (order_id, status, note, actor) VALUES ($1, 'pending', 'Order placed', 'system')"
+        )
+        .bind(order_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AppError::Database)?;
+
         // Clear cart
         sqlx::query("DELETE FROM cart.cart_items WHERE cart_id = $1")
             .bind(cart_id)
@@ -297,9 +306,29 @@ impl OrderService {
             image_url: row.image_url,
         }).collect();
 
+        // Fetch events
+        let events = sqlx::query_as::<_, OrderEvent>(
+            "SELECT * FROM orders.order_events WHERE order_id = $1 ORDER BY created_at ASC"
+        )
+        .bind(order_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+
+        // Fetch fulfillment
+        let fulfillment = sqlx::query_as::<_, Fulfillment>(
+            "SELECT * FROM orders.fulfillment WHERE order_id = $1"
+        )
+        .bind(order_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+
         Ok(OrderDetail {
             order,
             items: item_details,
+            events,
+            fulfillment,
             guest_tracking_token: None,
         })
     }
@@ -412,6 +441,9 @@ impl OrderService {
         .await
         .map_err(AppError::Database)?;
 
+        // Record event
+        self.record_event(order_id, "cancelled", Some("Order cancelled by customer"), "user").await?;
+
         // Fetch updated order
         sqlx::query_as::<_, Order>(
             "SELECT * FROM orders.orders WHERE id = $1"
@@ -512,6 +544,27 @@ impl OrderService {
         .bind(tracking)
         .bind(courier)
         .bind(order_id)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+        Ok(())
+    }
+
+    /// Record an order event
+    pub async fn record_event(
+        &self,
+        order_id: Uuid,
+        status: &str,
+        note: Option<&str>,
+        actor: &str,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "INSERT INTO orders.order_events (order_id, status, note, actor) VALUES ($1, $2, $3, $4)"
+        )
+        .bind(order_id)
+        .bind(status)
+        .bind(note)
+        .bind(actor)
         .execute(&self.pool)
         .await
         .map_err(AppError::Database)?;

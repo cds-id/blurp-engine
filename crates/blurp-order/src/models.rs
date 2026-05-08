@@ -39,6 +39,10 @@ pub struct OrderDetail {
     #[serde(flatten)]
     pub order: Order,
     pub items: Vec<OrderItemDetail>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<OrderEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fulfillment: Option<Fulfillment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guest_tracking_token: Option<String>,
 }
@@ -100,6 +104,18 @@ pub struct Address {
     pub postal_code: String,
     pub country: String,
     pub district_id: i32, // RajaOngkir district ID for shipping calc
+}
+
+// ─── Order Events ──────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct OrderEvent {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub status: String,
+    pub note: Option<String>,
+    pub actor: Option<String>,
+    pub created_at: Option<DateTime<Utc>>,
 }
 
 // ─── Fulfillment ───────────────────────────────────────────
