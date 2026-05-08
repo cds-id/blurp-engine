@@ -330,6 +330,7 @@ impl OrderService {
             events,
             fulfillment,
             guest_tracking_token: None,
+            payment_url: None,
         })
     }
 

@@ -45,6 +45,9 @@ pub struct OrderDetail {
     pub fulfillment: Option<Fulfillment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guest_tracking_token: Option<String>,
+    /// Payment URL for guest checkouts (auto-created payment)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

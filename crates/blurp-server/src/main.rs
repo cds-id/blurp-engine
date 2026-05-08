@@ -79,17 +79,20 @@ async fn main() -> anyhow::Result<()> {
         service: shipping_service.clone(),
         origin_district_id: config.shipping.origin_district_id,
     };
-    let order_state = order::OrderState {
-        db: state.db.clone(),
-        shipping_service,
-        origin_district_id: config.shipping.origin_district_id,
-        email: state.email.clone(),
-    };
 
     let payment_service = PaymentService::new(
         state.db.clone(),
         config.payment.api_key.clone(),
     );
+
+    let order_state = order::OrderState {
+        db: state.db.clone(),
+        shipping_service,
+        origin_district_id: config.shipping.origin_district_id,
+        email: state.email.clone(),
+        payment_service: payment_service.clone(),
+    };
+
     let payment_state = PaymentState {
         db: state.db.clone(),
         payment_service,

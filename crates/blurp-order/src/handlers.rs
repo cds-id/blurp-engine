@@ -10,6 +10,7 @@ use blurp_auth::JwtService;
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, Meta, WithStatus};
 use blurp_notification::EmailService;
+use blurp_payment::PaymentService;
 use blurp_shipping::ShippingService;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ pub struct OrderState {
     pub shipping_service: ShippingService,
     pub origin_district_id: i32,
     pub email: Option<Arc<EmailService>>,
+    pub payment_service: PaymentService,
 }
 
 impl Clone for OrderState {
@@ -29,6 +31,7 @@ impl Clone for OrderState {
             shipping_service: self.shipping_service.clone(),
             origin_district_id: self.origin_district_id,
             email: self.email.clone(),
+            payment_service: self.payment_service.clone(),
         }
     }
 }
@@ -96,7 +99,25 @@ pub async fn checkout(
     let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
     
     match svc.checkout(user_id, cart_id, req).await {
-        Ok(order) => {
+        Ok(mut order) => {
+            // Auto-create payment for guests
+            if user_id.is_none() {
+                let description = format!("Order {}", order.order.order_number);
+                match state.payment_service.create_payment(
+                    order.order.id,
+                    order.order.total_idr,
+                    description,
+                ).await {
+                    Ok(payment) => {
+                        order.payment_url = Some(payment.payment_url);
+                    }
+                    Err(e) => {
+                        tracing::error!("Failed to create payment for guest order {}: {:?}", order.order.id, e);
+                        // Continue - order is created, payment can be retried
+                    }
+                }
+            }
+
             // Send order confirmation email
             if let Some(ref email_svc) = state.email {
                 if let Some(ref email) = email_for_notification {
