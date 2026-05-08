@@ -11,6 +11,7 @@ use blurp_notification::models::MagicLinkData;
 use crate::AppState;
 use crate::extractors::AuthUser;
 use crate::address::{AddressService, CreateAddressRequest, UpdateAddressRequest};
+use crate::notifications::{NotificationPrefsService, UpdateNotificationPreferences};
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
 use sqlx;
 
@@ -492,6 +493,31 @@ impl AuthHandlers {
         let svc = AddressService::new(state.db.clone());
         match svc.set_default(user_id, id).await {
             Ok(addr) => ApiResponse::success(addr).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// GET /api/users/me/notifications
+    pub async fn get_notifications(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+    ) -> Response {
+        let svc = NotificationPrefsService::new(state.db.clone());
+        match svc.get(user_id).await {
+            Ok(prefs) => ApiResponse::success(prefs).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// PUT /api/users/me/notifications
+    pub async fn update_notifications(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        Json(req): Json<UpdateNotificationPreferences>,
+    ) -> Response {
+        let svc = NotificationPrefsService::new(state.db.clone());
+        match svc.update(user_id, req).await {
+            Ok(prefs) => ApiResponse::success(prefs).into_response(),
             Err(e) => e.into_response(),
         }
     }

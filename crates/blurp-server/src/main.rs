@@ -193,6 +193,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/users/me/addresses", axum::routing::get(AuthHandlers::list_addresses).post(AuthHandlers::create_address))
         .route("/api/users/me/addresses/{id}", axum::routing::get(AuthHandlers::get_address).put(AuthHandlers::update_address).delete(AuthHandlers::delete_address))
         .route("/api/users/me/addresses/{id}/default", axum::routing::put(AuthHandlers::set_default_address))
+        .route("/api/users/me/notifications", axum::routing::get(AuthHandlers::get_notifications).put(AuthHandlers::update_notifications))
         .with_state(state)
         .nest("/api/catalog", catalog_routes)
         .nest("/api/catalog", media_routes)
