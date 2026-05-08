@@ -31,8 +31,14 @@ pub struct CallbackRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AuthResponse {
     pub access_token: String,
+    pub refresh_token: String,
     pub user_id: String,
     pub email: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,14 +122,20 @@ impl AuthHandlers {
                     Ok(id) => id,
                     Err(e) => return AppError::Internal(e.to_string()).into_response(),
                 };
-                match jwt_service.issue(user_id, req.email.clone()) {
-                    Ok(token) => ApiResponse::success(AuthResponse {
-                        access_token: token,
-                        user_id: user_id.to_string(),
-                        email: req.email,
-                    }).into_response(),
-                    Err(e) => AppError::Internal(e.to_string()).into_response(),
-                }
+                let access_token = match jwt_service.issue(user_id, req.email.clone()) {
+                    Ok(t) => t,
+                    Err(e) => return AppError::Internal(e.to_string()).into_response(),
+                };
+                let refresh_token = match jwt_service.issue_refresh(user_id) {
+                    Ok(t) => t,
+                    Err(e) => return AppError::Internal(e.to_string()).into_response(),
+                };
+                ApiResponse::success(AuthResponse {
+                    access_token,
+                    refresh_token,
+                    user_id: user_id.to_string(),
+                    email: req.email,
+                }).into_response()
             }
             Ok(false) => AppError::Unauthorized.into_response(),
             Err(e) => AppError::BadRequest(e.to_string()).into_response(),
@@ -146,28 +158,33 @@ impl AuthHandlers {
             Err(e) => return AppError::BadRequest(e.to_string()).into_response(),
         };
 
-        match jwt_service.issue(user_id, req.email.clone()) {
-            Ok(token) => {
-                // Send welcome email
-                if let Some(ref email_svc) = state.email {
-                    let name = req.name.clone().unwrap_or_else(|| req.username.clone());
-                    let data = blurp_notification::models::WelcomeData { name };
-                    if let Err(e) = email_svc.send_welcome(&req.email, data).await {
-                        tracing::error!("Failed to send welcome email: {:?}", e);
-                    }
-                }
-                
-                WithStatus(
-                    StatusCode::CREATED,
-                    ApiResponse::success(AuthResponse {
-                        access_token: token,
-                        user_id: user_id.to_string(),
-                        email: req.email,
-                    }),
-                ).into_response()
+        let access_token = match jwt_service.issue(user_id, req.email.clone()) {
+            Ok(t) => t,
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        };
+        let refresh_token = match jwt_service.issue_refresh(user_id) {
+            Ok(t) => t,
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        };
+
+        // Send welcome email
+        if let Some(ref email_svc) = state.email {
+            let name = req.name.clone().unwrap_or_else(|| req.username.clone());
+            let data = blurp_notification::models::WelcomeData { name };
+            if let Err(e) = email_svc.send_welcome(&req.email, data).await {
+                tracing::error!("Failed to send welcome email: {:?}", e);
             }
-            Err(e) => AppError::Internal(e.to_string()).into_response(),
         }
+
+        WithStatus(
+            StatusCode::CREATED,
+            ApiResponse::success(AuthResponse {
+                access_token,
+                refresh_token,
+                user_id: user_id.to_string(),
+                email: req.email,
+            }),
+        ).into_response()
     }
 
     /// POST /api/auth/login
@@ -196,14 +213,21 @@ impl AuthHandlers {
             _ => return AppError::Unauthorized.into_response(),
         };
 
-        match jwt_service.issue(user_id, email.clone()) {
-            Ok(token) => ApiResponse::success(AuthResponse {
-                access_token: token,
-                user_id: user_id.to_string(),
-                email,
-            }).into_response(),
-            Err(e) => AppError::Internal(e.to_string()).into_response(),
-        }
+        let access_token = match jwt_service.issue(user_id, email.clone()) {
+            Ok(t) => t,
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        };
+        let refresh_token = match jwt_service.issue_refresh(user_id) {
+            Ok(t) => t,
+            Err(e) => return AppError::Internal(e.to_string()).into_response(),
+        };
+
+        ApiResponse::success(AuthResponse {
+            access_token,
+            refresh_token,
+            user_id: user_id.to_string(),
+            email,
+        }).into_response()
     }
 
     /// GET /api/users/me
@@ -235,6 +259,46 @@ impl AuthHandlers {
             Ok(profile) => ApiResponse::success(profile).into_response(),
             Err(e) => e.into_response(),
         }
+    }
+
+    /// POST /api/auth/refresh
+    pub async fn refresh(
+        State(state): State<AppState>,
+        Json(req): Json<RefreshRequest>,
+    ) -> Response {
+        let jwt_service = JwtService::new(state.config.auth.jwt_secret.clone(), 900);
+        let user_service = UserService::new(state.db.clone());
+
+        let claims = match jwt_service.verify_refresh(&req.refresh_token) {
+            Ok(c) => c,
+            Err(_) => return AppError::Unauthorized.into_response(),
+        };
+
+        let user_id = match uuid::Uuid::parse_str(&claims.sub) {
+            Ok(id) => id,
+            Err(_) => return AppError::Unauthorized.into_response(),
+        };
+
+        let email = match user_service.get_by_id(user_id).await {
+            Ok(Some((_id, email))) => email,
+            _ => return AppError::Unauthorized.into_response(),
+        };
+
+        let access_token = match jwt_service.issue(user_id, email.clone()) {
+            Ok(t) => t,
+            Err(e) => return e.into_response(),
+        };
+        let refresh_token = match jwt_service.issue_refresh(user_id) {
+            Ok(t) => t,
+            Err(e) => return e.into_response(),
+        };
+
+        ApiResponse::success(AuthResponse {
+            access_token,
+            refresh_token,
+            user_id: user_id.to_string(),
+            email,
+        }).into_response()
     }
 
     /// POST /api/auth/logout

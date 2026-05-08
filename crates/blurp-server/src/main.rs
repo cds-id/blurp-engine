@@ -185,6 +185,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/auth/register", axum::routing::post(AuthHandlers::register))
         .route("/api/auth/login", axum::routing::post(AuthHandlers::login))
         .route("/api/auth/logout", axum::routing::post(AuthHandlers::logout))
+        .route("/api/auth/refresh", axum::routing::post(AuthHandlers::refresh))
         .route("/api/users/me", axum::routing::get(AuthHandlers::me).put(AuthHandlers::update_me))
         .with_state(state)
         .nest("/api/catalog", catalog_routes)
