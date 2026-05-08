@@ -304,16 +304,70 @@ impl OrderService {
         })
     }
 
-    /// List user orders
-    pub async fn list_orders(&self, user_id: Uuid) -> Result<Vec<Order>, AppError> {
-        let orders = sqlx::query_as::<_, Order>(
-            "SELECT * FROM orders.orders WHERE user_id = $1 ORDER BY created_at DESC"
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(AppError::Database)?;
-        Ok(orders)
+    /// List user orders with pagination and optional status filter
+    pub async fn list_orders(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<Order>, AppError> {
+        self.list_orders_paginated(user_id, None, 1, 50).await.map(|(orders, _)| orders)
+    }
+
+    /// List user orders with pagination and optional status filter
+    pub async fn list_orders_paginated(
+        &self,
+        user_id: Uuid,
+        status: Option<&str>,
+        page: u32,
+        per_page: u32,
+    ) -> Result<(Vec<Order>, u64), AppError> {
+        let offset = ((page.saturating_sub(1)) * per_page) as i64;
+        let limit = per_page as i64;
+
+        let (orders, total) = if let Some(status) = status {
+            let total = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM orders.orders WHERE user_id = $1 AND status = $2"
+            )
+            .bind(user_id)
+            .bind(status)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(AppError::Database)? as u64;
+
+            let orders = sqlx::query_as::<_, Order>(
+                "SELECT * FROM orders.orders WHERE user_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4"
+            )
+            .bind(user_id)
+            .bind(status)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(AppError::Database)?;
+
+            (orders, total)
+        } else {
+            let total = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM orders.orders WHERE user_id = $1"
+            )
+            .bind(user_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(AppError::Database)? as u64;
+
+            let orders = sqlx::query_as::<_, Order>(
+                "SELECT * FROM orders.orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
+            )
+            .bind(user_id)
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(AppError::Database)?;
+
+            (orders, total)
+        };
+
+        Ok((orders, total))
     }
 
     /// Update order status

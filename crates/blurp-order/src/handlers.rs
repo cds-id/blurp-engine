@@ -1,6 +1,6 @@
 use crate::models::*;
 use crate::order::OrderService;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -8,7 +8,7 @@ use axum_extra::TypedHeader;
 use axum_extra::headers::{Authorization, authorization::Bearer};
 use blurp_auth::JwtService;
 use blurp_core::error::AppError;
-use blurp_core::response::{ApiResponse, WithStatus};
+use blurp_core::response::{ApiResponse, Meta, WithStatus};
 use blurp_notification::EmailService;
 use blurp_shipping::ShippingService;
 use sqlx::PgPool;
@@ -182,18 +182,31 @@ fn format_shipping_address(addr: &serde_json::Value) -> String {
 }
 
 /// GET /api/orders
+#[derive(Debug, serde::Deserialize)]
+pub struct ListOrdersQuery {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    pub status: Option<String>,
+}
+
 pub async fn list_orders(
     State(state): State<OrderState>,
     TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    Query(query): Query<ListOrdersQuery>,
 ) -> Response {
     let user_id = match verify_jwt(auth.token()) {
         Ok(id) => id,
         Err(e) => return e.into_response(),
     };
 
+    let page = query.page.unwrap_or(1).max(1);
+    let per_page = query.per_page.unwrap_or(20).min(50).max(1);
+
     let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
-    match svc.list_orders(user_id).await {
-        Ok(orders) => ApiResponse::success(orders).into_response(),
+    match svc.list_orders_paginated(user_id, query.status.as_deref(), page, per_page).await {
+        Ok((orders, total)) => ApiResponse::success(orders)
+            .with_meta(Meta::paginated(page, per_page, total))
+            .into_response(),
         Err(e) => e.into_response(),
     }
 }
