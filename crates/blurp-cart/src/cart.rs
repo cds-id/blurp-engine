@@ -142,6 +142,7 @@ impl CartService {
             price_idr: variant.price_idr,
             quantity: total_qty,
             subtotal_idr: variant.price_idr * total_qty,
+            weight_grams: variant.weight_grams,
             image_url: variant.image_url,
         })
     }
@@ -232,12 +233,15 @@ impl CartService {
         let mut line_items = Vec::new();
         let mut total_items = 0i32;
         let mut subtotal_idr = 0i32;
+        let mut total_weight_grams = 0i32;
 
         for row in items {
             let v = self.fetch_variant(row.variant_id).await?;
             let subtotal = v.price_idr * row.quantity;
+            let item_weight = v.weight_grams * row.quantity;
             total_items += row.quantity;
             subtotal_idr += subtotal;
+            total_weight_grams += item_weight;
             line_items.push(LineItem {
                 cart_item_id: row.id,
                 variant_id: v.id,
@@ -248,6 +252,7 @@ impl CartService {
                 price_idr: v.price_idr,
                 quantity: row.quantity,
                 subtotal_idr: subtotal,
+                weight_grams: v.weight_grams,
                 image_url: v.image_url,
             });
         }
@@ -259,6 +264,7 @@ impl CartService {
             line_items,
             total_items,
             subtotal_idr,
+            total_weight_grams,
             coupon_discount_idr: None,
         })
     }
@@ -323,7 +329,8 @@ impl CartService {
         sqlx::query_as::<_, VariantForCart>(
             "SELECT v.id, v.sku, v.price_idr, v.stock, v.name,
                     p.id AS product_id, p.name AS product_name, p.slug,
-                    m.cdn_url AS image_url
+                    m.cdn_url AS image_url,
+                    COALESCE(v.weight_grams, p.weight_grams) AS weight_grams
              FROM catalog.variants v
              JOIN catalog.products p ON p.id = v.product_id
              LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.is_primary = true
@@ -364,4 +371,5 @@ struct VariantForCart {
     #[allow(dead_code)]
     slug: String,
     image_url: Option<String>,
+    weight_grams: i32,
 }

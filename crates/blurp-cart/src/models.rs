@@ -27,6 +27,7 @@ pub struct LineItem {
     pub price_idr: i32,
     pub quantity: i32,
     pub subtotal_idr: i32,
+    pub weight_grams: i32,
     pub image_url: Option<String>,
 }
 
@@ -46,6 +47,7 @@ pub struct CartSummary {
     pub line_items: Vec<LineItem>,
     pub total_items: i32,
     pub subtotal_idr: i32,
+    pub total_weight_grams: i32,
     pub coupon_discount_idr: Option<i32>,
 }
 
