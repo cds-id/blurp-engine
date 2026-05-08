@@ -10,6 +10,7 @@ use blurp_core::response::{ApiResponse, WithStatus};
 use blurp_notification::models::MagicLinkData;
 use crate::AppState;
 use crate::extractors::AuthUser;
+use crate::address::{AddressService, CreateAddressRequest, UpdateAddressRequest};
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
 use sqlx;
 
@@ -415,6 +416,84 @@ impl AuthHandlers {
             user_id: user_id.to_string(),
             email,
         }).into_response()
+    }
+
+    /// GET /api/users/me/addresses
+    pub async fn list_addresses(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.list(user_id).await {
+            Ok(addrs) => ApiResponse::success(addrs).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// POST /api/users/me/addresses
+    pub async fn create_address(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        Json(req): Json<CreateAddressRequest>,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.create(user_id, req).await {
+            Ok(addr) => WithStatus(StatusCode::CREATED, ApiResponse::success(addr)).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// GET /api/users/me/addresses/{id}
+    pub async fn get_address(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.get(user_id, id).await {
+            Ok(addr) => ApiResponse::success(addr).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// PUT /api/users/me/addresses/{id}
+    pub async fn update_address(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+        Json(req): Json<UpdateAddressRequest>,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.update(user_id, id, req).await {
+            Ok(addr) => ApiResponse::success(addr).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// DELETE /api/users/me/addresses/{id}
+    pub async fn delete_address(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.delete(user_id, id).await {
+            Ok(()) => ApiResponse::success(serde_json::json!({"message": "Address deleted"})).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// PUT /api/users/me/addresses/{id}/default
+    pub async fn set_default_address(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+    ) -> Response {
+        let svc = AddressService::new(state.db.clone());
+        match svc.set_default(user_id, id).await {
+            Ok(addr) => ApiResponse::success(addr).into_response(),
+            Err(e) => e.into_response(),
+        }
     }
 
     /// POST /api/auth/logout
