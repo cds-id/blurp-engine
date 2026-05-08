@@ -124,6 +124,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/guest/lookup", axum::routing::post(order::guest_order_lookup))
         .route("/", axum::routing::get(order::list_orders))
         .route("/{id}", axum::routing::get(order::get_order))
+        .route("/{id}/cancel", axum::routing::post(order::cancel_order))
+        .route("/{id}/reorder", axum::routing::post(order::reorder))
         .with_state(order_state);
 
     let shipping_routes = axum::Router::new()

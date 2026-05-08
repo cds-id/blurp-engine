@@ -235,6 +235,42 @@ pub async fn get_order(
     }
 }
 
+/// POST /api/orders/:id/cancel
+pub async fn cancel_order(
+    State(state): State<OrderState>,
+    TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    Path(order_id): Path<Uuid>,
+) -> Response {
+    let user_id = match verify_jwt(auth.token()) {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
+    match svc.cancel_order(user_id, order_id).await {
+        Ok(order) => ApiResponse::success(order).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+/// POST /api/orders/:id/reorder
+pub async fn reorder(
+    State(state): State<OrderState>,
+    TypedHeader(auth): TypedHeader<Authorization<Bearer>>,
+    Path(order_id): Path<Uuid>,
+) -> Response {
+    let user_id = match verify_jwt(auth.token()) {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+
+    let svc = OrderService::new(state.db, state.shipping_service, state.origin_district_id);
+    match svc.reorder(user_id, order_id).await {
+        Ok(result) => ApiResponse::success(result).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
 // ─── Helpers ───────────────────────────────────────────────
 
 fn jwt_secret() -> String {

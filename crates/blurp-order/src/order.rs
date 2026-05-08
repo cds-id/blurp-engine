@@ -370,6 +370,113 @@ impl OrderService {
         Ok((orders, total))
     }
 
+    /// Cancel order (only if status is pending)
+    pub async fn cancel_order(&self, user_id: Uuid, order_id: Uuid) -> Result<Order, AppError> {
+        let order = self.get_order(order_id).await?;
+
+        if order.order.user_id != Some(user_id) {
+            return Err(AppError::Forbidden);
+        }
+
+        if order.order.status != "pending" {
+            return Err(AppError::BadRequest(format!(
+                "Cannot cancel order with status '{}'. Only pending orders can be cancelled.",
+                order.order.status
+            )));
+        }
+
+        // Release stock reservations
+        sqlx::query(
+            "UPDATE catalog.stock_reservations SET status = 'released', released_at = now() WHERE order_id = $1 AND status = 'reserved'"
+        )
+        .bind(order_id)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+
+        // Update order status
+        sqlx::query(
+            "UPDATE orders.orders SET status = 'cancelled', updated_at = now() WHERE id = $1"
+        )
+        .bind(order_id)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+
+        // Update fulfillment
+        sqlx::query(
+            "UPDATE orders.fulfillment SET status = 'cancelled', updated_at = now() WHERE order_id = $1"
+        )
+        .bind(order_id)
+        .execute(&self.pool)
+        .await
+        .map_err(AppError::Database)?;
+
+        // Fetch updated order
+        sqlx::query_as::<_, Order>(
+            "SELECT * FROM orders.orders WHERE id = $1"
+        )
+        .bind(order_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(AppError::Database)
+    }
+
+    /// Reorder: copy items from past order into user's cart
+    pub async fn reorder(&self, user_id: Uuid, order_id: Uuid) -> Result<serde_json::Value, AppError> {
+        let order = self.get_order(order_id).await?;
+
+        if order.order.user_id != Some(user_id) {
+            return Err(AppError::Forbidden);
+        }
+
+        let cart_svc = CartService::new(self.pool.clone());
+        let cart_id = cart_svc.ensure_user_cart(user_id).await?;
+
+        let mut added = 0u32;
+        let mut skipped = Vec::new();
+
+        for item in &order.items {
+            // Check variant still exists and has stock
+            let stock = sqlx::query_scalar::<_, i32>(
+                "SELECT COALESCE(stock, 0) FROM catalog.variants WHERE id = $1 AND deleted_at IS NULL"
+            )
+            .bind(item.variant_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(AppError::Database)?;
+
+            match stock {
+                Some(s) if s > 0 => {
+                    let qty = item.quantity.min(s);
+                    // Upsert into cart
+                    sqlx::query(
+                        "INSERT INTO cart.cart_items (cart_id, variant_id, quantity)
+                         VALUES ($1, $2, $3)
+                         ON CONFLICT (cart_id, variant_id)
+                         DO UPDATE SET quantity = cart.cart_items.quantity + $3, updated_at = now()"
+                    )
+                    .bind(cart_id)
+                    .bind(item.variant_id)
+                    .bind(qty)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(AppError::Database)?;
+                    added += 1;
+                }
+                _ => {
+                    skipped.push(item.product_name.clone());
+                }
+            }
+        }
+
+        Ok(serde_json::json!({
+            "cart_id": cart_id.to_string(),
+            "items_added": added,
+            "items_skipped": skipped,
+        }))
+    }
+
     /// Update order status
     pub async fn update_status(&self, order_id: Uuid, status: &str) -> Result<(), AppError> {
         let rows = sqlx::query(
