@@ -215,8 +215,34 @@ async fn main() -> anyhow::Result<()> {
         app = app.merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", openapi::ApiDoc::openapi()));
     }
 
+    // CORS
+    let cors = tower_http::cors::CorsLayer::new()
+        .allow_origin(
+            config.app.url.parse::<axum::http::HeaderValue>()
+                .map(tower_http::cors::AllowOrigin::exact)
+                .unwrap_or_else(|_| tower_http::cors::AllowOrigin::any())
+        )
+        .allow_methods([
+            axum::http::Method::GET,
+            axum::http::Method::POST,
+            axum::http::Method::PUT,
+            axum::http::Method::DELETE,
+            axum::http::Method::PATCH,
+            axum::http::Method::OPTIONS,
+        ])
+        .allow_headers([
+            axum::http::header::CONTENT_TYPE,
+            axum::http::header::AUTHORIZATION,
+            axum::http::header::ACCEPT,
+            axum::http::HeaderName::from_static("x-guest-id"),
+        ])
+        .allow_credentials(true)
+        .max_age(std::time::Duration::from_secs(3600));
+
+    let app = app.layer(cors);
+
     let listener = TcpListener::bind(&config.server.bind_addr).await?;
-    tracing::info!("Listening on {}", config.server.bind_addr);
+    tracing::info!("Listening on {} (CORS origin: {})", config.server.bind_addr, config.app.url);
 
     axum::serve(listener, app).await?;
 
