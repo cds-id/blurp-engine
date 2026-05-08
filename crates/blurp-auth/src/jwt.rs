@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub struct Claims {
     pub sub: String, // user_id
     pub email: String,
+    pub jti: String, // unique token ID for revocation
     pub iat: i64,
     pub exp: i64,
 }
@@ -42,6 +43,7 @@ impl JwtService {
         let claims = Claims {
             sub: user_id.to_string(),
             email,
+            jti: Uuid::now_v7().to_string(),
             iat: now.timestamp(),
             exp: exp.timestamp(),
         };

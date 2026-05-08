@@ -524,9 +524,19 @@ impl AuthHandlers {
 
     /// POST /api/auth/logout
     pub async fn logout(
-        State(_state): State<AppState>,
-        Json(_req): Json<LogoutRequest>,
+        State(state): State<AppState>,
+        Json(req): Json<LogoutRequest>,
     ) -> Response {
+        let jwt_service = JwtService::new(state.config.auth.jwt_secret.clone(), 900);
+
+        // Try to revoke access token
+        if let Ok(claims) = jwt_service.verify(&req.token) {
+            let ttl = (claims.exp - chrono::Utc::now().timestamp()).max(0) as u64;
+            if ttl > 0 {
+                let _ = crate::extractors::revoke_token(&state.redis, &claims.jti, ttl).await;
+            }
+        }
+
         ApiResponse::success(serde_json::json!({"message": "Logged out"})).into_response()
     }
 }
