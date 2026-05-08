@@ -1,6 +1,6 @@
 use crate::models::{
     CreateProduct, ListParams, PaginatedList, Product, ProductDetail, ProductMedia,
-    UpdateProduct, Variant, VariantAttribute, VariantDetail,
+    SortOrder, UpdateProduct, Variant, VariantAttribute, VariantDetail,
 };
 use blurp_core::error::AppError;
 use sqlx::PgPool;
@@ -87,22 +87,73 @@ impl ProductService {
         let offset = ((page - 1) * per_page) as i64;
         let active_only = params.active_only.unwrap_or(true);
 
-        let mut conditions = vec!["deleted_at IS NULL".to_string()];
+        let mut conditions = vec!["p.deleted_at IS NULL".to_string()];
         if active_only {
-            conditions.push("is_active = true".to_string());
+            conditions.push("p.is_active = true".to_string());
         }
-        if let Some(cat_id) = params.category_id {
-            conditions.push(format!("category_id = '{}'", cat_id));
+        
+        // Multi-category filter
+        if !params.category_id.is_empty() {
+            let ids: Vec<String> = params.category_id.iter().map(|id| format!("'{}'", id)).collect();
+            conditions.push(format!("p.category_id IN ({})", ids.join(", ")));
         }
+        
+        // Search filter
         if let Some(ref search) = params.search {
-            conditions.push(format!("(name ILIKE '%{}%' OR sku ILIKE '%{}%')", search, search));
+            // Escape single quotes for SQL safety
+            let escaped = search.replace("'", "''");
+            conditions.push(format!("(p.name ILIKE '%{}%' OR p.sku ILIKE '%{}%')", escaped, escaped));
         }
+        
+        // Price range filters
+        if let Some(min_price) = params.min_price_idr {
+            conditions.push(format!("p.base_price_idr >= {}", min_price));
+        }
+        if let Some(max_price) = params.max_price_idr {
+            conditions.push(format!("p.base_price_idr <= {}", max_price));
+        }
+        
+        // Parse attribute filters: "key:value" format
+        let attrs: Vec<(String, String)> = params.attribute
+            .iter()
+            .filter_map(|s| s.split_once(':'))
+            .map(|(k, v)| (k.replace("'", "''"), v.replace("'", "''")))
+            .collect();
+        
+        // If attributes specified, add subquery to filter products with matching variants
+        let attr_join = if !attrs.is_empty() {
+            let attr_conditions: Vec<String> = attrs.iter()
+                .map(|(k, v)| format!("(va.key = '{}' AND va.value = '{}')", k, v))
+                .collect();
+            
+            format!(
+                "AND p.id IN (
+                    SELECT DISTINCT v.product_id FROM catalog.variants v
+                    JOIN catalog.variant_attributes va ON va.variant_id = v.id
+                    WHERE v.deleted_at IS NULL AND ({})
+                    GROUP BY v.id
+                    HAVING COUNT(DISTINCT va.key) >= {}
+                )",
+                attr_conditions.join(" OR "),
+                attrs.len()
+            )
+        } else {
+            String::new()
+        };
 
         let where_clause = conditions.join(" AND ");
+        
+        // Sort order
+        let order_clause = match params.sort.unwrap_or_default() {
+            SortOrder::Newest => "p.created_at DESC",
+            SortOrder::Popular => "p.popularity_score DESC, p.created_at DESC",
+            SortOrder::PriceAsc => "p.base_price_idr ASC",
+            SortOrder::PriceDesc => "p.base_price_idr DESC",
+        };
 
         let count_query = format!(
-            "SELECT COUNT(*) FROM catalog.products WHERE {}",
-            where_clause
+            "SELECT COUNT(*) FROM catalog.products p WHERE {} {}",
+            where_clause, attr_join
         );
         let total: (i64,) = sqlx::query_as(&count_query)
             .fetch_one(&self.pool)
@@ -110,19 +161,22 @@ impl ProductService {
             .map_err(AppError::Database)?;
 
         let list_query = format!(
-            "SELECT * FROM catalog.products WHERE {} ORDER BY created_at DESC LIMIT {} OFFSET {}",
-            where_clause, per_page, offset
+            "SELECT p.* FROM catalog.products p WHERE {} {} ORDER BY {} LIMIT {} OFFSET {}",
+            where_clause, attr_join, order_clause, per_page, offset
         );
         let items: Vec<Product> = sqlx::query_as(&list_query)
             .fetch_all(&self.pool)
             .await
             .map_err(AppError::Database)?;
+        
+        let total_pages = ((total.0 as f64) / (per_page as f64)).ceil() as u32;
 
         Ok(PaginatedList {
             items,
             total: total.0,
             page,
             per_page,
+            total_pages,
         })
     }
 

@@ -173,15 +173,41 @@ pub struct ProductMedia {
     pub content_type: String,
 }
 
-// ─── Pagination ─────────────────────────────────────────────
+// ─── Pagination & Filters ────────────────────────────────────
 
 #[derive(Debug, Deserialize)]
 pub struct ListParams {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
-    pub category_id: Option<Uuid>,
+    /// Filter by category - can be repeated for multi-category
+    #[serde(default)]
+    pub category_id: Vec<Uuid>,
     pub active_only: Option<bool>,
     pub search: Option<String>,
+    /// Minimum price filter (inclusive)
+    pub min_price_idr: Option<i32>,
+    /// Maximum price filter (inclusive)
+    pub max_price_idr: Option<i32>,
+    /// Sort order: newest, popular, price_asc, price_desc
+    pub sort: Option<SortOrder>,
+    /// Attribute filters in format "key:value" - can be repeated
+    #[serde(default)]
+    pub attribute: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum SortOrder {
+    Newest,
+    Popular,
+    PriceAsc,
+    PriceDesc,
+}
+
+impl Default for SortOrder {
+    fn default() -> Self {
+        SortOrder::Newest
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -190,4 +216,5 @@ pub struct PaginatedList<T: Serialize> {
     pub total: i64,
     pub page: u32,
     pub per_page: u32,
+    pub total_pages: u32,
 }
