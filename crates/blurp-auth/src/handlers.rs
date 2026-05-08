@@ -11,6 +11,7 @@ use blurp_notification::models::MagicLinkData;
 use crate::AppState;
 use crate::extractors::AuthUser;
 use crate::{JwtService, MagicLinkService, UserService, PasswordService, RegistrationService};
+use sqlx;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MagicLinkRequest {
@@ -58,6 +59,12 @@ pub struct LoginRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LogoutRequest {
     pub token: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -257,6 +264,44 @@ impl AuthHandlers {
             req.phone.as_deref(),
         ).await {
             Ok(profile) => ApiResponse::success(profile).into_response(),
+            Err(e) => e.into_response(),
+        }
+    }
+
+    /// POST /api/users/me/password
+    pub async fn change_password(
+        State(state): State<AppState>,
+        AuthUser(user_id): AuthUser,
+        Json(req): Json<ChangePasswordRequest>,
+    ) -> Response {
+        // Get current password hash
+        let hash = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT password_hash FROM auth.users WHERE id = $1"
+        )
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await;
+
+        let hash = match hash {
+            Ok(Some(Some(h))) => h,
+            Ok(Some(None)) => return AppError::BadRequest(
+                "Account uses magic link / OAuth, no password set".to_string()
+            ).into_response(),
+            Ok(None) => return AppError::NotFound("User not found".to_string()).into_response(),
+            Err(e) => return AppError::Database(e).into_response(),
+        };
+
+        // Verify current password
+        match PasswordService::verify_password(&req.current_password, &hash) {
+            Ok(true) => {},
+            Ok(false) => return AppError::BadRequest("Current password incorrect".to_string()).into_response(),
+            Err(e) => return e.into_response(),
+        }
+
+        // Update
+        let pwd_svc = PasswordService::new(state.db.clone());
+        match pwd_svc.update_password(user_id, &req.new_password).await {
+            Ok(()) => ApiResponse::success(serde_json::json!({"message": "Password changed"})).into_response(),
             Err(e) => e.into_response(),
         }
     }
