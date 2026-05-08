@@ -10,6 +10,7 @@ pub use error::*;
 pub fn start_workers(pool: PgPool, redis: redis::Client) {
     let pool1 = pool.clone();
     let pool2 = pool.clone();
+    let pool3 = pool.clone();
     let redis1 = redis.clone();
     let redis2 = redis.clone();
 
@@ -31,6 +32,23 @@ pub fn start_workers(pool: PgPool, redis: redis::Client) {
             ticker.tick().await;
             if let Err(e) = process_email_queue(&pool2, &redis2).await {
                 tracing::error!("Email queue processing failed: {:?}", e);
+            }
+        }
+    });
+
+    // Popularity score refresh - every 24 hours (run on startup + daily)
+    tokio::spawn(async move {
+        // Run immediately on startup
+        if let Err(e) = refresh_popularity_scores(&pool3).await {
+            tracing::error!("Initial popularity refresh failed: {:?}", e);
+        }
+        
+        // Then every 24 hours
+        let mut ticker = interval(Duration::from_secs(86400));
+        loop {
+            ticker.tick().await;
+            if let Err(e) = refresh_popularity_scores(&pool3).await {
+                tracing::error!("Popularity refresh failed: {:?}", e);
             }
         }
     });
@@ -154,4 +172,49 @@ pub async fn enqueue_email(
         .map_err(|e| WorkerError::Redis(e.to_string()))?;
 
     Ok(())
+}
+
+/// Refresh popularity scores for all products
+/// Weighted by recency: 7d = 3x, 30d = 2x, older = 1x
+pub async fn refresh_popularity_scores(pool: &PgPool) -> Result<usize, WorkerError> {
+    tracing::info!("Starting popularity score refresh");
+    
+    // Calculate weighted popularity scores from order history
+    // Each order line item contributes to product popularity with recency weighting
+    let result = sqlx::query(
+        r#"
+        WITH product_sales AS (
+            SELECT 
+                v.product_id,
+                SUM(
+                    CASE 
+                        WHEN o.created_at > NOW() - INTERVAL '7 days' THEN 3 * oi.quantity
+                        WHEN o.created_at > NOW() - INTERVAL '30 days' THEN 2 * oi.quantity
+                        ELSE oi.quantity
+                    END
+                ) AS weighted_score
+            FROM orders.order_items oi
+            JOIN orders.orders o ON o.id = oi.order_id
+            JOIN catalog.variants v ON v.id = oi.variant_id
+            WHERE o.status IN ('processing', 'shipped', 'delivered')
+            GROUP BY v.product_id
+        )
+        UPDATE catalog.products p
+        SET 
+            popularity_score = COALESCE(ps.weighted_score, 0),
+            updated_at = NOW()
+        FROM (
+            SELECT id FROM catalog.products
+        ) AS all_products
+        LEFT JOIN product_sales ps ON ps.product_id = all_products.id
+        WHERE p.id = all_products.id
+        "#
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| WorkerError::Database(e.to_string()))?;
+
+    let count = result.rows_affected() as usize;
+    tracing::info!("Updated popularity scores for {} products", count);
+    Ok(count)
 }
