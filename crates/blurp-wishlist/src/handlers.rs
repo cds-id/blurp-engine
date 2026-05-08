@@ -7,8 +7,13 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use blurp_core::error::AppError;
 use blurp_core::response::{ApiResponse, WithStatus};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+#[derive(Debug, Serialize)]
+pub struct WishlistResponse {
+    pub items: Vec<WishlistItemDetail>,
+}
 
 #[derive(Clone)]
 pub struct WishlistState {
@@ -28,17 +33,15 @@ pub async fn get_wishlist(
 ) -> Response {
     match user {
         Some(user_id) => {
-            // Logged-in user
             match state.service.get_wishlist(user_id).await {
-                Ok(items) => ApiResponse::success(items).into_response(),
+                Ok(items) => ApiResponse::success(WishlistResponse { items }).into_response(),
                 Err(e) => e.into_response(),
             }
         }
         None => {
-            // Guest user
             let session_id = q.session_id.unwrap_or_else(|| "guest".to_string());
             match state.service.get_guest_wishlist(&session_id).await {
-                Ok(items) => ApiResponse::success(items).into_response(),
+                Ok(items) => ApiResponse::success(WishlistResponse { items }).into_response(),
                 Err(e) => e.into_response(),
             }
         }
