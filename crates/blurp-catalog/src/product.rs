@@ -1,6 +1,6 @@
 use crate::models::{
-    CreateProduct, ListParams, PaginatedList, Product, ProductDetail, ProductMedia,
-    SortOrder, UpdateProduct, Variant, VariantAttribute, VariantDetail,
+    CreateProduct, ListParams, PaginatedList, Product, ProductDetail, ProductListItem,
+    ProductMedia, SortOrder, UpdateProduct, Variant, VariantAttribute, VariantDetail,
 };
 use blurp_core::error::AppError;
 use sqlx::PgPool;
@@ -81,7 +81,7 @@ impl ProductService {
         Ok(product)
     }
 
-    pub async fn list(&self, params: ListParams) -> Result<PaginatedList<Product>, AppError> {
+    pub async fn list(&self, params: ListParams) -> Result<PaginatedList<ProductListItem>, AppError> {
         let page = params.page.unwrap_or(1).max(1);
         let per_page = params.per_page.unwrap_or(20).min(100);
         let offset = ((page - 1) * per_page) as i64;
@@ -161,10 +161,17 @@ impl ProductService {
             .map_err(AppError::Database)?;
 
         let list_query = format!(
-            "SELECT p.* FROM catalog.products p WHERE {} {} ORDER BY {} LIMIT {} OFFSET {}",
+            "SELECT p.id, p.category_id, p.name, p.slug, p.description, p.base_price_idr, 
+                    p.weight_grams, p.sku, p.is_active, p.length_mm, p.width_mm, p.height_mm,
+                    p.created_at, p.updated_at, p.deleted_at,
+                    ma.cdn_url as primary_image_url
+             FROM catalog.products p
+             LEFT JOIN catalog.product_media pm ON pm.product_id = p.id AND pm.is_primary = true
+             LEFT JOIN media.media_assets ma ON ma.id = pm.media_id
+             WHERE {} {} ORDER BY {} LIMIT {} OFFSET {}",
             where_clause, attr_join, order_clause, per_page, offset
         );
-        let items: Vec<Product> = sqlx::query_as(&list_query)
+        let items: Vec<ProductListItem> = sqlx::query_as(&list_query)
             .fetch_all(&self.pool)
             .await
             .map_err(AppError::Database)?;

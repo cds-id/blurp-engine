@@ -55,6 +55,29 @@ pub struct Product {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+/// Product with primary image for list views
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct ProductListItem {
+    pub id: Uuid,
+    pub category_id: Option<Uuid>,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub base_price_idr: i32,
+    pub weight_grams: i32,
+    pub sku: String,
+    pub is_active: Option<bool>,
+    pub length_mm: Option<i32>,
+    pub width_mm: Option<i32>,
+    pub height_mm: Option<i32>,
+    pub created_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<DateTime<Utc>>,
+    /// Primary image URL from product_media
+    pub primary_image_url: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct CreateProduct {
     pub category_id: Option<Uuid>,
