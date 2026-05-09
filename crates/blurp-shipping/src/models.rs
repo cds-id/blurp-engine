@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+// ─── Shipping Config ───────────────────────────────────────
+
+/// Public config for guest shipping quote calculations
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShippingConfig {
+    pub origin_district_id: i32,
+}
+
 // ─── Cost Calculation ──────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

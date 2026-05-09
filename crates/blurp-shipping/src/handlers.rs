@@ -8,12 +8,14 @@ use serde::Deserialize;
 
 pub struct ShippingState {
     pub service: ShippingService,
+    pub origin_district_id: i32,
 }
 
 impl Clone for ShippingState {
     fn clone(&self) -> Self {
         Self {
             service: self.service.clone(),
+            origin_district_id: self.origin_district_id,
         }
     }
 }
@@ -69,4 +71,14 @@ pub async fn get_districts(
         Ok(districts) => ApiResponse::success(districts).into_response(),
         Err(e) => e.into_response(),
     }
+}
+
+/// GET /api/shipping/config
+/// Public endpoint returning store's shipping origin for guest quote calculations
+pub async fn get_config(
+    State(state): State<ShippingState>,
+) -> Response {
+    ApiResponse::success(ShippingConfig {
+        origin_district_id: state.origin_district_id,
+    }).into_response()
 }

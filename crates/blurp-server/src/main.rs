@@ -77,18 +77,22 @@ async fn main() -> anyhow::Result<()> {
     );
     let shipping_state = ShippingState {
         service: shipping_service.clone(),
-    };
-    let order_state = order::OrderState {
-        db: state.db.clone(),
-        shipping_service,
         origin_district_id: config.shipping.origin_district_id,
-        email: state.email.clone(),
     };
 
     let payment_service = PaymentService::new(
         state.db.clone(),
         config.payment.api_key.clone(),
     );
+
+    let order_state = order::OrderState {
+        db: state.db.clone(),
+        shipping_service,
+        origin_district_id: config.shipping.origin_district_id,
+        email: state.email.clone(),
+        payment_service: payment_service.clone(),
+    };
+
     let payment_state = PaymentState {
         db: state.db.clone(),
         payment_service,
@@ -130,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
 
     let shipping_routes = axum::Router::new()
         .route("/cost", axum::routing::post(shipping::calculate_cost))
+        .route("/config", axum::routing::get(shipping::get_config))
         .route("/provinces", axum::routing::get(shipping::get_provinces))
         .route("/cities", axum::routing::get(shipping::get_cities))
         .route("/districts", axum::routing::get(shipping::get_districts))
